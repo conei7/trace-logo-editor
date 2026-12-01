@@ -635,6 +635,23 @@ being fixed.
   one column short (`04-34`, `24-34`). In 埼 the hook ends in a ╲
   (`33-44`), and 奇's ノ runs long to the left (`31-13`).
 
+Then: 博 照 益 移 静 adopted as drawn; 城 席 成 熱 縄 衛 焼 adopted with
+fixes; 演 being fixed.
+
+- 成: the inner 𠃌 runs down to the bottom row (`22-24`), and the ノ under
+  厂 meets it (`13-24`). 城 squeezes the same (`21-23` with `23-14`), with
+  戈's dot as `30-41`.
+- 席: 广's dot is `30-31`. 廿 is the bar `12-42` with the stubs `21-22;
+  41-42`, and 巾 is `23-43` with `23-24; 43-44` and its vertical `32-34`.
+- 熱: the bar `01-41` runs across 坴 and 丸. 丸 is the long ╲ `21-43`
+  with the ノ `32-23`, beside 坴's ╲ `11-22`.
+- 縄: 黽 is two one-row boxes (`20-40; 21-41` and `22-42; 23-43`), each
+  with a V, on the vertical `30-34` and the base `34-44`.
+- 衛: 彳's top ノ starts from a short bar (`10-20; 20-02`).
+- 焼: 尭 is the bars `21-41; 22-42; 23-43` on the vertical `30-32`, with two
+  ╲ under the second bar (`22-33; 32-43`). 儿 is `33-24` and `33-34;
+  43-44` on `34-44`.
+
 When a hand fix fails, the owner can now press `やめて却下` in the app: the
 glyph goes back to what it held before adoption and the proposal becomes
 rejected with `triedVariant` set. `harvest` records it as a rejection.
