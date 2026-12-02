@@ -7,11 +7,17 @@ strokes land exactly on their lines. The strokes that are left (slants, hooks, d
 covered with lattice edges: h, v, d1, d2 as in the app, optionally 1:2 slants, or straight
 segments between any two lattice points (stored split at the lattice points they pass).
 
+The stroke mode starts from KanjiVG instead (https://kanjivg.tagaini.net, CC BY-SA 3.0): every
+stroke in writing order becomes a polyline between lattice points, of any slope, with a corner
+only where the stroke bends. `fetch` downloads the KanjiVG files it needs into data/ai/grid/kanjivg.
+
   python tools/grid_experiment.py sheet 量職鬱 --sizes 8 12 --out data/ai/grid/sheet.png
   python tools/grid_experiment.py sheet 人永心 --sizes 6 8 12 --modes unit half any
+  python tools/grid_experiment.py fetch 人永心
+  python tools/grid_experiment.py sheet 人永心 --sizes 8 12 --modes stroke
   python tools/grid_experiment.py scan --sizes 4 6 8 10 12
 
-Nothing here talks to the server. Output goes to data/ai/grid, which git ignores.
+Nothing here talks to the trace-logo server. Output goes to data/ai/grid, which git ignores.
 """
 import argparse
 import json
@@ -420,6 +426,267 @@ def fit(glyph, n, mode="unit"):
     return sorted(edges), h_forced + v_forced
 
 
+# --- strokes from KanjiVG -----------------------------------------------------
+# KanjiVG (https://kanjivg.tagaini.net, CC BY-SA 3.0) has every stroke of a kanji as a centre
+# line in writing order. Each stroke becomes a polyline whose corners are lattice points; a
+# segment may join any two points (3:4, 1:6, ...), and a corner is added only where the stroke
+# bends enough to be worth one. Ends that touch another stroke land exactly on it.
+
+KVG_DIR = WORK / "grid" / "kanjivg"
+KVG_URL = "https://raw.githubusercontent.com/KanjiVG/kanjivg/master/kanji/{:05x}.svg"
+KVG_FRAME = (11.0, 98.0)  # the centre-line extent of a full box in KanjiVG's 109 x 109 units
+HORIZONTAL_FIRST = set("㇐㇕㇆㇇㇖㇍㇅㇈㇎㇋㇌㇊")  # stroke types that start with a horizontal
+
+
+def path_points(d, step=0.5):
+    """Points about `step` apart along an SVG path (M L H V C S, absolute or relative)."""
+    tokens = re.findall(r"[MmLlHhVvCcSsZz]|-?(?:\d+\.?\d*|\.\d+)(?:[eE]-?\d+)?", d)
+    out, i, cmd = [], 0, "M"
+    cur, start, ctrl = np.zeros(2), np.zeros(2), None
+
+    def take(k):
+        nonlocal i
+        vals = np.array([float(t) for t in tokens[i:i + k]])
+        i += k
+        return vals
+
+    def bezier(p0, c1, c2, p1):
+        rough = np.linalg.norm(c1 - p0) + np.linalg.norm(c2 - c1) + np.linalg.norm(p1 - c2)
+        t = np.linspace(0, 1, max(2, int(rough / step) + 1))[1:, None]
+        return (1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * c1 + 3 * (1 - t) * t ** 2 * c2 + t ** 3 * p1
+
+    while i < len(tokens):
+        if tokens[i].isalpha():
+            cmd = tokens[i]
+            i += 1
+            if cmd in "Zz":
+                out.append(start[None].copy())
+                cur, ctrl = start.copy(), None
+                continue
+        base = cur if cmd.islower() else np.zeros(2)
+        kind = cmd.upper()
+        if kind == "M":
+            cur = base + take(2)
+            start, ctrl = cur.copy(), None
+            out.append(cur[None].copy())
+            cmd = "l" if cmd.islower() else "L"
+        elif kind in "LHV":
+            if kind == "L":
+                nxt = base + take(2)
+            elif kind == "H":
+                nxt = np.array([(cur[0] if cmd.islower() else 0) + take(1)[0], cur[1]])
+            else:
+                nxt = np.array([cur[0], (cur[1] if cmd.islower() else 0) + take(1)[0]])
+            k = max(1, int(np.linalg.norm(nxt - cur) / step))
+            out.append(cur + (nxt - cur) * np.linspace(1 / k, 1, k)[:, None])
+            cur, ctrl = nxt, None
+        elif kind == "C":
+            c1, c2, p1 = base + take(2), base + take(2), base + take(2)
+            out.append(bezier(cur, c1, c2, p1))
+            cur, ctrl = p1, c2
+        elif kind == "S":
+            c1 = 2 * cur - ctrl if ctrl is not None else cur.copy()
+            c2, p1 = base + take(2), base + take(2)
+            out.append(bezier(cur, c1, c2, p1))
+            cur, ctrl = p1, c2
+        else:
+            raise ValueError(f"unsupported path command {cmd!r}")
+    return np.vstack(out)
+
+
+def kvg_strokes(char):
+    """(stroke type, centre line) for each stroke in writing order, in KanjiVG units,
+    or None without the file. The type is KanjiVG's, e.g. ㇐ ㇑ ㇒ ㇔ ㇕."""
+    path = KVG_DIR / f"{ord(char):05x}.svg"
+    if not path.exists():
+        return None
+    found = []
+    for tag in re.findall(r"<path\b[^>]*>", path.read_text(encoding="utf-8")):
+        number = re.search(r'id="kvg:[^"]*-s(\d+)"', tag)
+        kind = re.search(r'kvg:type="([^"]*)"', tag)
+        d = re.search(r'\sd="([^"]+)"', tag)
+        if number and d:
+            found.append((int(number.group(1)), kind.group(1) if kind else "", path_points(d.group(1))))
+    return [(kind, pts) for _, kind, pts in sorted(found, key=lambda s: s[0])]
+
+
+def resample(pts, spacing):
+    seg = np.linalg.norm(np.diff(pts, axis=0), axis=1)
+    keep = np.concatenate([[True], seg > 1e-9])
+    pts, seg = pts[keep], seg[seg > 1e-9]
+    if len(pts) < 2:
+        return pts[:1].copy()
+    along = np.concatenate([[0], np.cumsum(seg)])
+    k = max(1, int(round(along[-1] / spacing)))
+    at = np.linspace(0, along[-1], k + 1)
+    return np.stack([np.interp(at, along, pts[:, 0]), np.interp(at, along, pts[:, 1])], axis=1)
+
+
+def straight_runs(pts, min_len, tol=16.0, tol_h=None):
+    """Horizontal and vertical stretches of one stroke as (axis, first index, last index).
+    tol_h, when given, is the tolerance for horizontals instead of tol."""
+    m = len(pts)
+    if m < 3:
+        return []
+    idx = np.arange(m)
+    w = 3
+    d = pts[np.minimum(idx + w, m - 1)] - pts[np.maximum(idx - w, 0)]
+    ang = np.degrees(np.arctan2(np.abs(d[:, 1]), np.abs(d[:, 0])))
+    cls = np.where(ang < (tol_h or tol), 1, np.where(ang > 90 - tol, 2, 0))
+    runs, i = [], 0
+    while i < m:
+        j = i
+        while j + 1 < m and cls[j + 1] == cls[i]:
+            j += 1
+        if cls[i] and np.linalg.norm(pts[j] - pts[i]) >= min_len:
+            runs.append(("h" if cls[i] == 1 else "v", i, j))
+        i = j + 1
+    return runs
+
+
+def best_polyline(P, n, lam, fixed, must, radius=0.8, end_w=1.0, ds=0.25):
+    """Fewest-corner polyline through lattice points that follows the samples P (grid units).
+    Corners may sit at any sample; `must` are sample indices that have to be corners, and `fixed`
+    pins some of those to a given lattice point. Returns {sample index: lattice point}."""
+    m = len(P)
+    cands = []
+    for i, p in enumerate(P):
+        if i in fixed:
+            cands.append(np.array([fixed[i]], float))
+            continue
+        r = radius + (0.3 if i in (0, m - 1) else 0)
+        pts = [(x, y) for x in range(max(0, math.floor(p[0] - r)), min(n, math.ceil(p[0] + r)) + 1)
+               for y in range(max(0, math.floor(p[1] - r)), min(n, math.ceil(p[1] + r)) + 1)
+               if math.hypot(x - p[0], y - p[1]) <= r]
+        if not pts:
+            pts = [(min(n, max(0, round(p[0]))), min(n, max(0, round(p[1]))))]
+        cands.append(np.array(pts, float))
+    inf = float("inf")
+    best = [None] * m
+    back = [None] * m
+    best[0] = end_w * ((cands[0] - P[0]) ** 2).sum(axis=1)
+    must_sorted = sorted(set(must) | {0})
+    for j in range(1, m):
+        first = max(k for k in must_sorted if k < j)
+        B = cands[j]
+        place = ((B - P[j]) ** 2).sum(axis=1) * (end_w if j == m - 1 else 0.0)
+        top = np.full(len(B), inf)
+        arg = [None] * len(B)
+        for i in range(first, j):
+            if best[i] is None:
+                continue
+            A = cands[i]
+            Q = P[i:j + 1]
+            AB = B[None, :, None, :] - A[:, None, None, :]
+            AQ = Q[None, None, :, :] - A[:, None, None, :]
+            L2 = (AB ** 2).sum(-1)
+            t = np.clip((AQ * AB).sum(-1) / np.maximum(L2, 1e-9), 0, 1)
+            dev = ((AQ - t[..., None] * AB) ** 2).sum(-1).sum(-1) * ds
+            dev = np.where(L2[..., 0] < 1e-9, inf, dev)  # no zero-length segments
+            total = best[i][:, None] + dev + lam
+            a = total.argmin(axis=0)
+            val = total[a, np.arange(len(B))]
+            better = val < top
+            for b in np.nonzero(better)[0]:
+                top[b], arg[b] = val[b], (i, int(a[b]))
+        best[j], back[j] = top + place, arg
+    end = int(np.argmin(best[m - 1]))
+    if not np.isfinite(best[m - 1][end]):
+        return None
+    corners, j, b = {}, m - 1, end
+    while True:
+        corners[j] = tuple(int(v) for v in cands[j][b])
+        if j == 0:
+            break
+        j, b = back[j][b]
+    return dict(sorted(corners.items()))
+
+
+def stroke_fit(char, n, lam=0.3):
+    """Edges for one glyph drawn stroke by stroke from KanjiVG, and how many overlapping
+    straight strokes had to share a line. None when the KanjiVG file is missing."""
+    strokes = kvg_strokes(char)
+    if strokes is None:
+        return None
+    lo, hi = KVG_FRAME
+    kinds = [kind for kind, _ in strokes]
+    raw = [resample(pts, 0.5) for _, pts in strokes]
+    runs, items = {"h": [], "v": []}, {"h": [], "v": []}
+    cell = (hi - lo) / n
+    for s, pts in enumerate(raw):
+        total = float(np.linalg.norm(np.diff(pts, axis=0), axis=1).sum())
+        # KanjiVG's horizontals rise like a brush stroke (up to ~17 degrees in 永); level them.
+        tol_h = 20.0 if kinds[s][:1] in HORIZONTAL_FIRST else None
+        for axis, i0, i1 in straight_runs(pts, 0.6 * cell, tol_h=tol_h):
+            # A dot or a short tick is only lined up when it is straight from end to end.
+            if total < 2 * cell and np.linalg.norm(pts[i1] - pts[i0]) < 0.7 * total:
+                continue
+            seg = pts[i0:i1 + 1]
+            along, across = (0, 1) if axis == "h" else (1, 0)
+            runs[axis].append((s, i0, i1))
+            items[axis].append({"pos": float(seg[:, across].mean()), "lo": float(seg[:, along].min()),
+                                "hi": float(seg[:, along].max())})
+    h_lines, h_knots, h_forced = fit_axis(items["h"], n, lo, hi)
+    v_lines, v_knots, v_forced = fit_axis(items["v"], n, lo, hi)
+    # Flatten every straight stretch onto the position its line was fitted to.
+    flat = [p.copy() for p in raw]
+    for axis, lines, knots in (("h", h_lines, h_knots), ("v", v_lines, v_knots)):
+        at = {line: pos for pos, line in knots}
+        across = 1 if axis == "h" else 0
+        for k, (s, i0, i1) in enumerate(runs[axis]):
+            flat[s][i0:i1 + 1, across] = at[lines[k]]
+    fx, fy = warp(v_knots, n, lo, hi), warp(h_knots, n, lo, hi)
+    grid = [resample(np.stack([fx(p[:, 0]), fy(p[:, 1])], axis=1), 0.25) for p in flat]
+    grid = [g if len(g) > 1 else np.vstack([g, g + 0.01]) for g in grid]
+
+    # Where a stroke starts or ends on another one, that point becomes a corner of the other.
+    touch = 3.0 * n / (hi - lo)
+    ends_on = {}  # (stroke, 0 or -1) -> (host stroke, host sample index)
+    hosts = {s: set() for s in range(len(grid))}
+    for s, P in enumerate(grid):
+        for end in (0, -1):
+            found = None
+            for k, Q in enumerate(grid):
+                if k == s:
+                    continue
+                dist = np.linalg.norm(Q - P[end], axis=1)
+                t = int(dist.argmin())
+                if dist[t] < touch and (found is None or dist[t] < found[0]):
+                    found = (dist[t], k, t)
+            if found:
+                _, k, t = found
+                if t <= 2:
+                    t = 0
+                elif t >= len(grid[k]) - 3:
+                    t = len(grid[k]) - 1
+                ends_on[(s, end)] = (k, t)
+                hosts[k].add(t)
+    corners_of = {}
+    edges = set()
+    for s, P in enumerate(grid):
+        last = len(P) - 1
+        fixed = {}
+        for (other, end), (k, t) in ends_on.items():
+            if k == s and other in corners_of:  # a stroke drawn earlier ends on this one
+                fixed[t] = corners_of[other][0 if end == 0 else max(corners_of[other])]
+        for end, index in ((0, 0), (-1, last)):
+            if (s, end) in ends_on:
+                k, t = ends_on[(s, end)]
+                if k in corners_of and t in corners_of[k]:
+                    fixed[index] = corners_of[k][t]
+        # A dot is one straight segment, even where KanjiVG gives it a little flick.
+        price = 100.0 if kinds[s].startswith("㇔") else lam
+        corners = best_polyline(P, n, price, fixed, hosts[s] | {last})
+        if corners is None:  # a stroke too short to keep both of its pinned ends apart
+            corners = best_polyline(P, n, price, {}, {last})
+        corners_of[s] = corners
+        pts = list(corners.values())
+        for a, b in zip(pts[:-1], pts[1:]):
+            if a != b:
+                edges.update(segment_ids(a, b))
+    return sorted(edges), h_forced + v_forced
+
+
 # --- drawing ------------------------------------------------------------------
 
 def draw_panel(draw, left, top, box, n, edges, label=None, font=None, line=4):
@@ -451,7 +718,8 @@ def cmd_sheet(args):
     project = json.loads((WORK / "project.json").read_text(encoding="utf-8")) if (WORK / "project.json").exists() else {"glyphs": []}
     finished = {g["char"]: g["activeEdges"] for g in project["glyphs"] if g["activeEdges"]}
     chars = "".join(args.chars) or TEST_CHARS
-    names = {"unit": "", "half": "＋1:2斜め", "any": " 任意の点"}
+    names = {"unit": "", "half": "＋1:2斜め", "any": " 任意の点", "stroke": " 画ごと"}
+    use_kvg = "stroke" in args.modes
     columns = [("4×4（今）", None)] + [(f"{n}×{n}{names[mode]}", (n, mode)) for mode in args.modes for n in args.sizes]
     box, pad, label_h, ref = 150, 22, 26, 150
     per_row = max(1, args.per_row)
@@ -462,16 +730,26 @@ def cmd_sheet(args):
     sheet = Image.new("RGB", (width, height), "white")
     draw = ImageDraw.Draw(sheet)
     small, big = label_font(16), ImageFont.truetype(str(FONT), int(ref * 0.86))
-    header = "元の字（BIZ UDゴシック） / " + " / ".join(name for name, _ in columns) + "   数字は重ねるしかなかった横線・縦線の組の数"
+    source = "KanjiVG の画" if use_kvg else "BIZ UDゴシック"
+    header = f"元の字（{source}） / " + " / ".join(name for name, _ in columns) + "   数字は重ねるしかなかった横線・縦線の組の数"
     draw.text((pad, 6), header, fill=(90, 90, 90), font=small)
     report = {}
     for index, char in enumerate(chars):
         row, col = divmod(index, per_row)
         left = pad + col * (block_w + pad * 2)
         top = 30 + pad + row * (box + label_h + pad)
-        g = Glyph(char)
-        tb = draw.textbbox((0, 0), char, font=big)
-        draw.text((left + (ref - (tb[2] - tb[0])) / 2 - tb[0], top + (box - (tb[3] - tb[1])) / 2 - tb[1]), char, fill=(150, 150, 150), font=big)
+        needs_font = any(spec and spec[1] != "stroke" for _, spec in columns)
+        g = Glyph(char) if needs_font else None
+        strokes = kvg_strokes(char) if use_kvg else None
+        if strokes:
+            lo, hi = KVG_FRAME
+            scale = box * 0.9 / (hi - lo)
+            for _, pts in strokes:
+                xy = [(left + box * 0.05 + (x - lo) * scale, top + box * 0.05 + (y - lo) * scale) for x, y in pts]
+                draw.line(xy, fill=(150, 150, 150), width=7, joint="curve")
+        else:
+            tb = draw.textbbox((0, 0), char, font=big)
+            draw.text((left + (ref - (tb[2] - tb[0])) / 2 - tb[0], top + (box - (tb[3] - tb[1])) / 2 - tb[1]), char, fill=(150, 150, 150), font=big)
         x = left + ref + pad
         report[char] = {}
         for name, spec in columns:
@@ -483,7 +761,12 @@ def cmd_sheet(args):
                     draw.text((x + 40, top + box / 2 - 8), "未完成", fill=(170, 170, 170), font=small)
             else:
                 n, mode = spec
-                edges, forced = fit(g, n, mode)
+                result = stroke_fit(char, n, args.corner) if mode == "stroke" else fit(g, n, mode)
+                if result is None:
+                    draw.text((x + 20, top + box / 2 - 8), "KanjiVG なし", fill=(170, 170, 170), font=small)
+                    x += box + pad
+                    continue
+                edges, forced = result
                 report[char][name] = {"edges": edges, "merged": forced}
                 draw_panel(draw, x, top, box, n, edges, f"{name}" + (f"  重なり{forced}" if forced else ""), small,
                            line=max(3, round(box / n * 0.22)))
@@ -522,17 +805,34 @@ def cmd_scan(args):
         print(f"{n:>2}x{n:<2} straight strokes all on their own lines: {clean[n]:>4} ({clean[n] / len(chars):.0%})  hardest: {hardest}")
 
 
+def cmd_fetch(args):
+    import urllib.request
+    KVG_DIR.mkdir(parents=True, exist_ok=True)
+    for char in dict.fromkeys("".join(args.chars)):
+        path = KVG_DIR / f"{ord(char):05x}.svg"
+        if path.exists():
+            continue
+        with urllib.request.urlopen(KVG_URL.format(ord(char)), timeout=30) as response:
+            path.write_bytes(response.read())
+        print(f"{char} -> {path.name}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     sheet = sub.add_parser("sheet", help="draw kanji on bigger grids next to the finished 4x4 glyphs")
     sheet.add_argument("chars", nargs="*")
     sheet.add_argument("--sizes", type=int, nargs="+", default=[8, 12])
-    sheet.add_argument("--modes", nargs="+", choices=["unit", "half", "any"], default=["unit"],
-                       help="unit: the app's edges; half: plus 1:2 slants; any: segments between any two points")
+    sheet.add_argument("--modes", nargs="+", choices=["unit", "half", "any", "stroke"], default=["unit"],
+                       help="unit: the app's edges; half: plus 1:2 slants; any: segments between any two points; "
+                            "stroke: KanjiVG strokes as polylines between any two points")
+    sheet.add_argument("--corner", type=float, default=0.3, help="stroke mode: price of one more corner")
     sheet.add_argument("--per-row", type=int, default=1)
     sheet.add_argument("--out", default=str(WORK / "grid" / "sheet.png"))
     sheet.set_defaults(func=cmd_sheet)
+    fetch = sub.add_parser("fetch", help="download KanjiVG stroke files for the stroke mode")
+    fetch.add_argument("chars", nargs="+")
+    fetch.set_defaults(func=cmd_fetch)
     scan = sub.add_parser("scan", help="count kanji whose straight strokes all fit on separate lines")
     scan.add_argument("chars", nargs="*")
     scan.add_argument("--sizes", type=int, nargs="+", default=[4, 6, 8, 10, 12])
