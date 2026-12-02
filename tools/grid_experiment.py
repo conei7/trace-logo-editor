@@ -4,9 +4,11 @@ Each kanji is rendered with a Gothic system font. Its horizontal and vertical st
 found and fitted onto an N x N lattice the way font hinting does it: every stroke gets its
 own lattice line unless there are too few lines, and the whole glyph is warped so those
 strokes land exactly on their lines. The strokes that are left (slants, hooks, dots) are
-covered with lattice edges: h, v, d1, d2 as in the app, and optionally 1:2 slants.
+covered with lattice edges: h, v, d1, d2 as in the app, optionally 1:2 slants, or straight
+segments between any two lattice points (stored split at the lattice points they pass).
 
   python tools/grid_experiment.py sheet 量職鬱 --sizes 8 12 --out data/ai/grid/sheet.png
+  python tools/grid_experiment.py sheet 人永心 --sizes 6 8 12 --modes unit half any
   python tools/grid_experiment.py scan --sizes 4 6 8 10 12
 
 Nothing here talks to the server. Output goes to data/ai/grid, which git ignores.
@@ -205,6 +207,8 @@ def candidate_edges(n, slants):
 
 
 def edge_line(edge_id):
+    if edge_id.startswith("p-"):
+        return tuple(int(v) for v in edge_id.split("-")[1:])
     kind, x, y = edge_id.split("-")
     (dx, dy), off = SLANTS[kind]
     x0, y0 = int(x) + off, int(y)
@@ -261,7 +265,25 @@ def move_id(a, b):
     return f"{kind}-{x}-{y}"
 
 
-def lattice_path(pts, n, slants, joints, attached):
+def segment_ids(a, b):
+    """A straight segment between two lattice points, split at every lattice point it passes,
+    so the same line always gets the same pieces. Pieces the app or the 1:2 set can name keep that name."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    g = math.gcd(abs(dx), abs(dy))
+    sx, sy = dx // g, dy // g
+    ids = []
+    for i in range(g):
+        p0 = (a[0] + sx * i, a[1] + sy * i)
+        p1 = (p0[0] + sx, p0[1] + sy)
+        if (abs(sx), abs(sy)) in ((1, 0), (0, 1), (1, 1), (1, 2), (2, 1)):
+            ids.append(move_id(p0, p1))
+        else:
+            (x0, y0), (x1, y1) = sorted((p0, p1))
+            ids.append(f"p-{x0}-{y0}-{x1}-{y1}")
+    return ids
+
+
+def lattice_path(pts, n, mode, joints, attached):
     """Cheapest connected lattice path that follows the polyline pts (grid units)."""
     length = float(np.sum(np.linalg.norm(np.diff(pts, axis=0), axis=1)))
     if length < 0.35:
@@ -295,7 +317,7 @@ def lattice_path(pts, n, slants, joints, attached):
         mid, direction = pts[len(pts) // 2], pts[-1] - pts[0]
         angle = math.degrees(math.atan2(direction[1], direction[0])) % 180
         best, choice = None, None
-        for edge_id, x0, y0, x1, y1 in candidate_edges(n, slants):
+        for edge_id, x0, y0, x1, y1 in candidate_edges(n, mode != "unit"):
             centre = np.array([(x0 + x1) / 2, (y0 + y1) / 2])
             turn = abs((math.degrees(math.atan2(y1 - y0, x1 - x0)) % 180 - angle + 90) % 180 - 90)
             score = np.linalg.norm(centre - mid) + turn / 60
@@ -303,24 +325,29 @@ def lattice_path(pts, n, slants, joints, attached):
                 best, choice = score, edge_id
         return [choice]
     moves = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)]
-    if slants:
+    if mode == "half":
         moves += [(sx * a, sy * b) for a, b in ((1, 2), (2, 1)) for sx in (1, -1) for sy in (1, -1)]
+    if mode == "any":
+        reach = max(2, n // 2)
+        moves = [(dx, dy) for dx in range(-reach, reach + 1) for dy in range(-reach, reach + 1) if dx or dy]
     # Price every move near the curve in one batch, then run Dijkstra on those prices.
     lo = np.maximum(np.floor(dense.min(axis=0)) - 2, 0).astype(int)
     hi = np.minimum(np.ceil(dense.max(axis=0)) + 2, n).astype(int)
     nodes = [(x, y) for x in range(lo[0], hi[0] + 1) for y in range(lo[1], hi[1] + 1)]
     pairs = [(a, (a[0] + dx, a[1] + dy), dx, dy) for a in nodes for dx, dy in moves
              if lo[0] <= a[0] + dx <= hi[0] and lo[1] <= a[1] + dy <= hi[1]]
-    ts = np.array([0.25, 0.5, 0.75, 1.0])
+    ts = np.linspace(1 / 16, 1, 16) if mode == "any" else np.array([0.25, 0.5, 0.75, 1.0])
     a_xy = np.array([a for a, _, _, _ in pairs], float)
     d_xy = np.array([(dx, dy) for _, _, dx, dy in pairs], float)
     samples = a_xy[:, None, :] + d_xy[:, None, :] * ts[None, :, None]
     off, near = tree.query(samples.reshape(-1, 2))
-    off, near = off.reshape(len(pairs), 4), near.reshape(len(pairs), 4)
+    off, near = off.reshape(len(pairs), len(ts)), near.reshape(len(pairs), len(ts))
     heading = np.degrees(np.arctan2(d_xy[:, 1], d_xy[:, 0])) % 180
     # Follow the curve's direction too, so a shallow sweep becomes slants, not stairs.
     turn = np.abs((tangent[near] - heading[:, None] + 90) % 180 - 90)
     price = np.hypot(d_xy[:, 0], d_xy[:, 1]) * ((off ** 2).mean(axis=1) * 6 + 0.05 + 0.25 * ((turn / 45) ** 2).mean(axis=1))
+    if mode == "any":
+        price = price + 0.15  # every corner costs a little, so a sweep becomes a few long segments
     out = {}
     for (a, b, _, _), cost in zip(pairs, price):
         out.setdefault(a, []).append((b, float(cost)))
@@ -340,12 +367,12 @@ def lattice_path(pts, n, slants, joints, attached):
         return []
     route, node = [], goal
     while node != start:
-        route.append(move_id(prev[node], node))
+        route += segment_ids(prev[node], node)
         node = prev[node]
     return route
 
 
-def fit(glyph, n, slants=False):
+def fit(glyph, n, mode="unit"):
     """Edges for one glyph on an n x n grid, and how many overlapping straight strokes had to merge."""
     lo, hi = frame(glyph.size)
     h_lines, h_knots, h_forced = fit_axis(glyph.h, n, lo, hi)
@@ -386,7 +413,7 @@ def fit(glyph, n, slants=False):
                     q = core[core_tree.query(path[end])[1]].astype(float)
                     path = np.vstack([q[None], path]) if end == 0 else np.vstack([path, q[None]])
         pts = np.stack([fx(path[:, 0]), fy(path[:, 1])], axis=1)
-        for edge_id in lattice_path(pts, n, slants, joints, attached or [False, False]):
+        for edge_id in lattice_path(pts, n, mode, joints, attached or [False, False]):
             edges.add(edge_id)
             x0, y0, x1, y1 = edge_line(edge_id)
             joints |= {(x0, y0), (x1, y1)}
@@ -424,9 +451,8 @@ def cmd_sheet(args):
     project = json.loads((WORK / "project.json").read_text(encoding="utf-8")) if (WORK / "project.json").exists() else {"glyphs": []}
     finished = {g["char"]: g["activeEdges"] for g in project["glyphs"] if g["activeEdges"]}
     chars = "".join(args.chars) or TEST_CHARS
-    columns = [("4×4（今）", None)] + [(f"{n}×{n}", (n, False)) for n in args.sizes]
-    if args.slants:
-        columns += [(f"{n}×{n}＋1:2斜め", (n, True)) for n in args.sizes]
+    names = {"unit": "", "half": "＋1:2斜め", "any": " 任意の点"}
+    columns = [("4×4（今）", None)] + [(f"{n}×{n}{names[mode]}", (n, mode)) for mode in args.modes for n in args.sizes]
     box, pad, label_h, ref = 150, 22, 26, 150
     per_row = max(1, args.per_row)
     block_w = ref + pad + len(columns) * (box + pad)
@@ -456,8 +482,8 @@ def cmd_sheet(args):
                 else:
                     draw.text((x + 40, top + box / 2 - 8), "未完成", fill=(170, 170, 170), font=small)
             else:
-                n, slants = spec
-                edges, forced = fit(g, n, slants)
+                n, mode = spec
+                edges, forced = fit(g, n, mode)
                 report[char][name] = {"edges": edges, "merged": forced}
                 draw_panel(draw, x, top, box, n, edges, f"{name}" + (f"  重なり{forced}" if forced else ""), small,
                            line=max(3, round(box / n * 0.22)))
@@ -502,7 +528,8 @@ def main():
     sheet = sub.add_parser("sheet", help="draw kanji on bigger grids next to the finished 4x4 glyphs")
     sheet.add_argument("chars", nargs="*")
     sheet.add_argument("--sizes", type=int, nargs="+", default=[8, 12])
-    sheet.add_argument("--slants", action="store_true", help="also try 1:2 slants, which the app does not have")
+    sheet.add_argument("--modes", nargs="+", choices=["unit", "half", "any"], default=["unit"],
+                       help="unit: the app's edges; half: plus 1:2 slants; any: segments between any two points")
     sheet.add_argument("--per-row", type=int, default=1)
     sheet.add_argument("--out", default=str(WORK / "grid" / "sheet.png"))
     sheet.set_defaults(func=cmd_sheet)
