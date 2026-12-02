@@ -435,7 +435,11 @@ def fit(glyph, n, mode="unit"):
 KVG_DIR = WORK / "grid" / "kanjivg"
 KVG_URL = "https://raw.githubusercontent.com/KanjiVG/kanjivg/master/kanji/{:05x}.svg"
 KVG_FRAME = (11.0, 98.0)  # the centre-line extent of a full box in KanjiVG's 109 x 109 units
-HORIZONTAL_FIRST = set("㇐㇕㇆㇇㇖㇍㇅㇈㇎㇋㇌㇊")  # stroke types that start with a horizontal
+# Which straight parts a stroke type has, by the first character of KanjiVG's type. Those parts
+# are levelled even when the brush tilts them (KanjiVG's horizontals rise up to ~17 degrees and
+# the verticals of ㇕ lean in) or when they are short, as in the small 口 of 言.
+STROKE_AXES = {"㇐": "h", "㇖": "h", "㇇": "h", "㇌": "h", "㇑": "v", "㇚": "v", "㇙": "v",
+               **{kind: "hv" for kind in "㇕㇆㇗㇄㇟㇅㇎㇉㇋㇊㇍㇈"}}
 
 
 def path_points(d, step=0.5):
@@ -522,9 +526,9 @@ def resample(pts, spacing):
     return np.stack([np.interp(at, along, pts[:, 0]), np.interp(at, along, pts[:, 1])], axis=1)
 
 
-def straight_runs(pts, min_len, tol=16.0, tol_h=None):
+def straight_runs(pts, min_len, tol_h=16.0, tol_v=16.0):
     """Horizontal and vertical stretches of one stroke as (axis, first index, last index).
-    tol_h, when given, is the tolerance for horizontals instead of tol."""
+    A tolerance of 0 leaves that axis out."""
     m = len(pts)
     if m < 3:
         return []
@@ -532,7 +536,7 @@ def straight_runs(pts, min_len, tol=16.0, tol_h=None):
     w = 3
     d = pts[np.minimum(idx + w, m - 1)] - pts[np.maximum(idx - w, 0)]
     ang = np.degrees(np.arctan2(np.abs(d[:, 1]), np.abs(d[:, 0])))
-    cls = np.where(ang < (tol_h or tol), 1, np.where(ang > 90 - tol, 2, 0))
+    cls = np.where(ang < tol_h, 1, np.where(ang > 90 - tol_v, 2, 0))
     runs, i = [], 0
     while i < m:
         j = i
@@ -544,10 +548,12 @@ def straight_runs(pts, min_len, tol=16.0, tol_h=None):
     return runs
 
 
-def best_polyline(P, n, lam, fixed, must, radius=0.8, end_w=1.0, ds=0.25):
+def best_polyline(P, n, lam, fixed, must, level=0.0, radius=0.8, end_w=1.0, ds=0.25):
     """Fewest-corner polyline through lattice points that follows the samples P (grid units).
     Corners may sit at any sample; `must` are sample indices that have to be corners, and `fixed`
-    pins some of those to a given lattice point. Returns {sample index: lattice point}."""
+    pins some of those to a given lattice point. `level` is charged per cell a shallow segment
+    (under 35 degrees) climbs or drops, so a slight tilt in KanjiVG's brush strokes is not
+    doubled by the lattice. Returns {sample index: lattice point}."""
     m = len(P)
     cands = []
     for i, p in enumerate(P):
@@ -583,6 +589,9 @@ def best_polyline(P, n, lam, fixed, must, radius=0.8, end_w=1.0, ds=0.25):
             t = np.clip((AQ * AB).sum(-1) / np.maximum(L2, 1e-9), 0, 1)
             dev = ((AQ - t[..., None] * AB) ** 2).sum(-1).sum(-1) * ds
             dev = np.where(L2[..., 0] < 1e-9, inf, dev)  # no zero-length segments
+            if level:
+                run, rise = np.abs(AB[..., 0, 0]), np.abs(AB[..., 0, 1])
+                dev = dev + np.where((rise > 0) & (rise <= 0.7 * run), level * rise, 0.0)
             total = best[i][:, None] + dev + lam
             a = total.argmin(axis=0)
             val = total[a, np.arange(len(B))]
@@ -602,7 +611,20 @@ def best_polyline(P, n, lam, fixed, must, radius=0.8, end_w=1.0, ds=0.25):
     return dict(sorted(corners.items()))
 
 
-def stroke_fit(char, n, lam=0.3):
+def axes_at(P, i):
+    """[(axis, lattice line)] for the straight lattice lines stroke P runs along beside sample i."""
+    found = []
+    for a, b in ((i + 1, i + 3), (i - 1, i - 3)):
+        if 0 <= a < len(P) and 0 <= b < len(P):
+            d = P[b] - P[a]
+            if abs(d[0]) < 1e-6 < abs(d[1]):
+                found.append(("v", float(P[a][0])))
+            elif abs(d[1]) < 1e-6 < abs(d[0]):
+                found.append(("h", float(P[a][1])))
+    return found
+
+
+def stroke_fit(char, n, lam=0.3, level=0.0):
     """Edges for one glyph drawn stroke by stroke from KanjiVG, and how many overlapping
     straight strokes had to share a line. None when the KanjiVG file is missing."""
     strokes = kvg_strokes(char)
@@ -615,9 +637,12 @@ def stroke_fit(char, n, lam=0.3):
     cell = (hi - lo) / n
     for s, pts in enumerate(raw):
         total = float(np.linalg.norm(np.diff(pts, axis=0), axis=1).sum())
-        # KanjiVG's horizontals rise like a brush stroke (up to ~17 degrees in 永); level them.
-        tol_h = 20.0 if kinds[s][:1] in HORIZONTAL_FIRST else None
-        for axis, i0, i1 in straight_runs(pts, 0.6 * cell, tol_h=tol_h):
+        axes = STROKE_AXES.get(kinds[s][:1])
+        if axes:
+            found = straight_runs(pts, 0.3 * cell, 25.0 if "h" in axes else 0, 25.0 if "v" in axes else 0)
+        else:
+            found = straight_runs(pts, 0.6 * cell)
+        for axis, i0, i1 in found:
             # A dot or a short tick is only lined up when it is straight from end to end.
             if total < 2 * cell and np.linalg.norm(pts[i1] - pts[i0]) < 0.7 * total:
                 continue
@@ -661,24 +686,35 @@ def stroke_fit(char, n, lam=0.3):
                     t = len(grid[k]) - 1
                 ends_on[(s, end)] = (k, t)
                 hosts[k].add(t)
+    # A straight end meeting a straight stroke at right angles (the corners of 口) meets it
+    # where the two lines cross, so neither the brush's overhang nor its tilt survives.
+    pins = {s: {} for s in range(len(grid))}
+    for (s, end), (k, t) in ends_on.items():
+        index = 0 if end == 0 else len(grid[s]) - 1
+        lines = dict(axes_at(grid[s], index))
+        lines.update(axes_at(grid[k], t))  # the host's own lines win
+        if "h" in lines and "v" in lines:
+            point = (round(lines["v"]), round(lines["h"]))
+            pins[s].setdefault(index, point)
+            pins[k].setdefault(t, point)
     corners_of = {}
     edges = set()
     for s, P in enumerate(grid):
         last = len(P) - 1
-        fixed = {}
+        fixed = dict(pins[s])
         for (other, end), (k, t) in ends_on.items():
-            if k == s and other in corners_of:  # a stroke drawn earlier ends on this one
+            if k == s and other in corners_of and t not in fixed:  # a stroke drawn earlier ends on this one
                 fixed[t] = corners_of[other][0 if end == 0 else max(corners_of[other])]
         for end, index in ((0, 0), (-1, last)):
-            if (s, end) in ends_on:
+            if (s, end) in ends_on and index not in pins[s]:
                 k, t = ends_on[(s, end)]
                 if k in corners_of and t in corners_of[k]:
                     fixed[index] = corners_of[k][t]
         # A dot is one straight segment, even where KanjiVG gives it a little flick.
         price = 100.0 if kinds[s].startswith("㇔") else lam
-        corners = best_polyline(P, n, price, fixed, hosts[s] | {last})
+        corners = best_polyline(P, n, price, fixed, hosts[s] | {last}, level)
         if corners is None:  # a stroke too short to keep both of its pinned ends apart
-            corners = best_polyline(P, n, price, {}, {last})
+            corners = best_polyline(P, n, price, {}, {last}, level)
         corners_of[s] = corners
         pts = list(corners.values())
         for a, b in zip(pts[:-1], pts[1:]):
@@ -720,7 +756,11 @@ def cmd_sheet(args):
     chars = "".join(args.chars) or TEST_CHARS
     names = {"unit": "", "half": "＋1:2斜め", "any": " 任意の点", "stroke": " 画ごと"}
     use_kvg = "stroke" in args.modes
-    columns = [("4×4（今）", None)] + [(f"{n}×{n}{names[mode]}", (n, mode)) for mode in args.modes for n in args.sizes]
+    columns = [("4×4（今）", None)]
+    for mode in args.modes:
+        for level in (args.level if mode == "stroke" else [None]):
+            tag = f" 水平寄せ{level:g}" if mode == "stroke" and len(args.level) > 1 else ""
+            columns += [(f"{n}×{n}{names[mode]}{tag}", (n, mode, level)) for n in args.sizes]
     box, pad, label_h, ref = 150, 22, 26, 150
     per_row = max(1, args.per_row)
     block_w = ref + pad + len(columns) * (box + pad)
@@ -760,8 +800,8 @@ def cmd_sheet(args):
                 else:
                     draw.text((x + 40, top + box / 2 - 8), "未完成", fill=(170, 170, 170), font=small)
             else:
-                n, mode = spec
-                result = stroke_fit(char, n, args.corner) if mode == "stroke" else fit(g, n, mode)
+                n, mode, level = spec
+                result = stroke_fit(char, n, args.corner, level) if mode == "stroke" else fit(g, n, mode)
                 if result is None:
                     draw.text((x + 20, top + box / 2 - 8), "KanjiVG なし", fill=(170, 170, 170), font=small)
                     x += box + pad
@@ -827,6 +867,8 @@ def main():
                        help="unit: the app's edges; half: plus 1:2 slants; any: segments between any two points; "
                             "stroke: KanjiVG strokes as polylines between any two points")
     sheet.add_argument("--corner", type=float, default=0.3, help="stroke mode: price of one more corner")
+    sheet.add_argument("--level", type=float, nargs="+", default=[0.0],
+                       help="stroke mode: price per cell a shallow segment tilts; several values give several columns")
     sheet.add_argument("--per-row", type=int, default=1)
     sheet.add_argument("--out", default=str(WORK / "grid" / "sheet.png"))
     sheet.set_defaults(func=cmd_sheet)
