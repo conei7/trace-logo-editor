@@ -24,6 +24,10 @@ The production layout is unchanged:
 - SBC code: /home/orangepi/trace-logo-editor
 - Container: trace_logo_editor, bound to 127.0.0.1:8787
 - Dedicated tunnel: trace-logo-cloudflare-tunnel.service
+  - Since 2026-12-09 the run script checks the Quick Tunnel's `/api/health` every
+    5 minutes and exits after 3 failures so systemd starts a new tunnel. That day the
+    tunnel had died silently and the public API returned 530. The previous script is
+    `~/trace-logo-run-tunnel.sh.bak-20261209` on the SBC.
 - Persistent data: data/shared-project.json on the SBC, excluded from Git
 
 Static and Pages Function changes also need the Pages deployment described in
