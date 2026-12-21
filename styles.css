@@ -694,6 +694,11 @@ button:disabled {
   width: 100%;
 }
 
+.proposal-chips {
+  display: flex;
+  gap: 8px;
+}
+
 .proposal-chip {
   min-height: 34px;
   padding: 0 12px;
@@ -815,6 +820,22 @@ button:disabled {
 .proposal-panel input:focus {
   outline: 2px solid var(--amber);
   outline-offset: 1px;
+}
+
+.proposal-weed {
+  display: flex;
+  gap: 8px;
+}
+
+.proposal-weed[hidden],
+.proposal-weed button[hidden] {
+  display: none;
+}
+
+.proposal-weed button {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
 }
 
 .proposal-actions {
@@ -1256,10 +1277,13 @@ input[type="checkbox"] {
     width: 100%;
   }
 
-  .proposal-chip {
+  .proposal-chips {
     grid-column: 2 / 4;
     grid-row: 1;
     justify-self: end;
+  }
+
+  .proposal-chip {
     min-height: 42px;
   }
 

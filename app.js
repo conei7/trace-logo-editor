@@ -99,6 +99,10 @@ const SET_ASIDE_STORAGE_KEY = "trace-logo-editor:set-aside";
 const REMOTE_PROPOSALS_ENDPOINT = "/api/proposals";
 const PROPOSAL_DECISIONS_STORAGE_KEY = "trace-logo-editor:proposal-decisions";
 const PROPOSAL_FILTER_ID = "proposals";
+const PROPOSAL_NEW_FILTER_ID = "proposals-new";
+// Variants the reviewer struck out while weeding, kept on this device only:
+// { [char]: { createdAt, indexes: [...] } }. A redrawn proposal starts clean.
+const STRUCK_STORAGE_KEY = "trace-logo-struck-variants";
 
 let GRID_COLS = DEFAULT_GRID_COLS;
 let GRID_ROWS = DEFAULT_GRID_ROWS;
@@ -176,6 +180,8 @@ const state = {
   proposalRequest: null,
   aiRequestError: "",
   proposalFilter: false,
+  // With proposalFilter on, limits the queue to one batch (the 新着 tab). null means every batch.
+  proposalBatch: null,
   proposalChar: null,
   proposalCreatedAt: null,
   proposalVariant: 0,
@@ -223,6 +229,10 @@ const els = {
   nextGlyph: document.getElementById("nextGlyph"),
   statusToggle: document.getElementById("statusToggle"),
   proposalJump: document.getElementById("proposalJump"),
+  proposalNewJump: document.getElementById("proposalNewJump"),
+  proposalWeed: document.getElementById("proposalWeed"),
+  proposalStrike: document.getElementById("proposalStrike"),
+  proposalUnstrike: document.getElementById("proposalUnstrike"),
   proposalPanel: document.getElementById("proposalPanel"),
   proposalNote: document.getElementById("proposalNote"),
   proposalNext: document.getElementById("proposalNext"),
@@ -584,6 +594,10 @@ function bindEvents() {
       showProposalQueue();
       return;
     }
+    if (button.dataset.folder === PROPOSAL_NEW_FILTER_ID) {
+      showProposalQueue(newestProposalBatch());
+      return;
+    }
     state.proposalFilter = false;
     state.folderFilter = button.dataset.folder;
     persist();
@@ -626,14 +640,29 @@ function bindEvents() {
   els.insertRadical.addEventListener("click", insertCurrentRadical);
 
   els.proposalJump.addEventListener("click", () => {
-    if (!state.proposalFilter) {
+    if (!state.proposalFilter || state.proposalBatch) {
       showProposalQueue();
       return;
     }
     state.proposalFilter = false;
     renderAll();
   });
+  els.proposalNewJump.addEventListener("click", () => {
+    if (state.proposalFilter && state.proposalBatch) {
+      state.proposalFilter = false;
+      renderAll();
+      return;
+    }
+    showProposalQueue(newestProposalBatch());
+  });
   els.proposalNext.addEventListener("click", goToNextProposal);
+  els.proposalStrike.addEventListener("click", strikeSelectedVariant);
+  els.proposalUnstrike.addEventListener("click", () => {
+    const item = pendingProposalFor(currentGlyph().char);
+    if (!item) return;
+    setStruckVariants(item, []);
+    renderAll();
+  });
   els.proposalVariants.addEventListener("click", (event) => {
     const button = event.target.closest("[data-proposal-variant]");
     if (!button) return;
@@ -1210,18 +1239,32 @@ function renderFolderTabs() {
   if (pendingCount > 0 || state.proposalFilter) {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = `folder-tab${state.proposalFilter ? " is-active" : ""}`;
+    button.className = `folder-tab${state.proposalFilter && !state.proposalBatch ? " is-active" : ""}`;
     button.dataset.folder = PROPOSAL_FILTER_ID;
     button.textContent = `AI案 ${pendingCount}`;
     fragment.append(button);
   }
+  // 新着: only the batch that arrived last, so a fresh batch can be reviewed without picking it out.
+  const newest = newestProposalBatch();
+  const newCount = newest ? reviewQueueIndexes(newest).length : 0;
+  if (newCount > 0 && newCount < pendingCount) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `folder-tab${state.proposalFilter && state.proposalBatch ? " is-active" : ""}`;
+    button.dataset.folder = PROPOSAL_NEW_FILTER_ID;
+    button.textContent = `新着 ${newCount}`;
+    fragment.append(button);
+  }
+  // The AI queue tabs go first so they are in view even when the row scrolls sideways.
+  const aiTabs = [...fragment.querySelectorAll(`[data-folder="${PROPOSAL_FILTER_ID}"], [data-folder="${PROPOSAL_NEW_FILTER_ID}"]`)];
+  fragment.prepend(...aiTabs);
   els.folderTabs.replaceChildren(fragment);
 }
 
 function getVisibleGlyphs() {
   const searchChars = new Set(splitGraphemes(state.glyphSearch));
   if (searchChars.size === 0 && state.proposalFilter) {
-    return reviewQueueIndexes().map((index) => ({ glyph: state.glyphs[index], index }));
+    return reviewQueueIndexes(state.proposalBatch).map((index) => ({ glyph: state.glyphs[index], index }));
   }
   return state.glyphs
     .map((glyph, index) => ({ glyph, index }))
@@ -3761,13 +3804,69 @@ function adoptedVariantEdges(item, glyph) {
   return variant ? variant.activeEdges.filter((id) => isAllowedEdgeIdForGlyph(id, glyph)) : null;
 }
 
-function reviewQueueIndexes() {
+function reviewQueueIndexes(batch = null) {
   const indexes = [];
   if (state.proposals.size === 0) return indexes;
   state.glyphs.forEach((glyph, index) => {
-    if (pendingProposalFor(glyph.char) || adoptedUnfinishedProposalFor(glyph)) indexes.push(index);
+    const item = pendingProposalFor(glyph.char) || adoptedUnfinishedProposalFor(glyph);
+    if (item && (!batch || item.batch === batch)) indexes.push(index);
   });
   return indexes;
+}
+
+// The batch of the proposal that arrived last among those still waiting for review.
+function newestProposalBatch() {
+  let newest = null;
+  for (const index of reviewQueueIndexes()) {
+    const glyph = state.glyphs[index];
+    const item = pendingProposalFor(glyph.char) || adoptedUnfinishedProposalFor(glyph);
+    if (item?.batch && (!newest || String(item.createdAt || "") > String(newest.createdAt || ""))) newest = item;
+  }
+  return newest ? newest.batch : null;
+}
+
+function loadStruck() {
+  try {
+    return JSON.parse(localStorage.getItem(STRUCK_STORAGE_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
+function struckVariants(item) {
+  const entry = loadStruck()[item.char];
+  if (!entry || entry.createdAt !== item.createdAt || !Array.isArray(entry.indexes)) return new Set();
+  return new Set(entry.indexes.filter((index) => index >= 0 && index < item.variants.length));
+}
+
+function setStruckVariants(item, indexes) {
+  const all = loadStruck();
+  // Drop entries for proposals that are no longer waiting, so the store does not grow.
+  for (const char of Object.keys(all)) {
+    if (!pendingProposalFor(char)) delete all[char];
+  }
+  if (indexes.length) all[item.char] = { createdAt: item.createdAt, indexes: [...indexes] };
+  else delete all[item.char];
+  try {
+    localStorage.setItem(STRUCK_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Storage full or blocked: weeding still works until the page reloads.
+  }
+}
+
+// Strike the selected variant out of the row and move to its nearest neighbour on the right,
+// or on the left at the end. The last one standing cannot be struck: reject it instead.
+function strikeSelectedVariant() {
+  const item = pendingProposalFor(currentGlyph().char);
+  if (!item) return;
+  const selected = selectedProposalIndex(item);
+  const struck = struckVariants(item);
+  struck.add(selected);
+  const left = item.variants.map((_, index) => index).filter((index) => !struck.has(index));
+  if (left.length === 0) return;
+  setStruckVariants(item, [...struck]);
+  state.proposalVariant = left.find((index) => index > selected) ?? left[left.length - 1];
+  renderAll();
 }
 
 function selectedProposalIndex(item) {
@@ -3782,7 +3881,13 @@ function selectedProposalIndex(item) {
     if (state.proposalCreatedAt) state.proposalVariant = 0;
     state.proposalCreatedAt = item.createdAt;
   }
-  return clamp(Number(state.proposalVariant) || 0, 0, item.variants.length - 1);
+  let index = clamp(Number(state.proposalVariant) || 0, 0, item.variants.length - 1);
+  const struck = struckVariants(item);
+  if (struck.has(index)) {
+    const left = item.variants.map((_, i) => i).filter((i) => !struck.has(i));
+    if (left.length) index = left.find((i) => i > index) ?? left[left.length - 1];
+  }
+  return index;
 }
 
 function proposalPreviewGlyph(char, variant) {
@@ -3833,8 +3938,16 @@ function renderProposalPanel() {
   const pendingCount = reviewQueueIndexes().length;
   els.proposalJump.hidden = pendingCount === 0 && !state.proposalFilter;
   els.proposalJump.textContent = `AI案 ${pendingCount}`;
-  els.proposalJump.classList.toggle("is-active", state.proposalFilter);
-  els.proposalJump.setAttribute("aria-pressed", state.proposalFilter ? "true" : "false");
+  const allActive = state.proposalFilter && !state.proposalBatch;
+  els.proposalJump.classList.toggle("is-active", allActive);
+  els.proposalJump.setAttribute("aria-pressed", allActive ? "true" : "false");
+  const newest = newestProposalBatch();
+  const newCount = newest ? reviewQueueIndexes(newest).length : 0;
+  const newActive = Boolean(state.proposalFilter && state.proposalBatch);
+  els.proposalNewJump.hidden = !(newCount > 0 && newCount < pendingCount);
+  els.proposalNewJump.textContent = `新着 ${newCount}`;
+  els.proposalNewJump.classList.toggle("is-active", newActive);
+  els.proposalNewJump.setAttribute("aria-pressed", newActive ? "true" : "false");
 
   const glyph = currentGlyph();
   const item = pendingProposalFor(glyph.char);
@@ -3844,6 +3957,7 @@ function renderProposalPanel() {
   els.proposalAdoptDone.disabled = Boolean(fixing) && glyph.activeEdges.size === 0;
   els.proposalReject.hidden = !item && !fixing;
   els.proposalComment.hidden = !item && !fixing;
+  els.proposalWeed.hidden = !item || item.variants.length < 2;
   els.proposalPanel.classList.toggle("is-fixing", Boolean(fixing));
   if (fixing) {
     els.proposalNote.textContent = "採用済み・手直し中";
@@ -3871,7 +3985,12 @@ function renderProposalPanel() {
   els.proposalAdopt.textContent = replacing ? "置き換えて直す" : "採用して直す";
   // Shown even for a single variant: the thumbnail is the only view of it at the font's real weight.
   els.proposalVariants.hidden = false;
-  els.proposalVariants.replaceChildren(...item.variants.map((variant, index) => {
+  const struck = struckVariants(item);
+  els.proposalStrike.disabled = item.variants.length - struck.size <= 1;
+  els.proposalUnstrike.hidden = struck.size === 0;
+  els.proposalUnstrike.textContent = `消した案を戻す（${struck.size}）`;
+  els.proposalVariants.replaceChildren(...item.variants.flatMap((variant, index) => {
+    if (struck.has(index)) return [];
     const button = document.createElement("button");
     button.type = "button";
     button.className = `proposal-variant${index === selected ? " is-active" : ""}`;
@@ -3921,10 +4040,11 @@ function drawProposalPreview(context, glyph, layout) {
   context.restore();
 }
 
-function showProposalQueue() {
+function showProposalQueue(batch = null) {
   clearGlyphSearch();
   state.proposalFilter = true;
-  if (pendingProposalFor(currentGlyph().char)) {
+  state.proposalBatch = batch;
+  if (reviewQueueIndexes(batch).includes(state.current)) {
     syncAllControls();
     renderAll();
     return;
@@ -3933,7 +4053,9 @@ function showProposalQueue() {
 }
 
 function goToNextProposal() {
-  const pending = reviewQueueIndexes();
+  // When the 新着 batch is used up, carry on through the rest of the queue.
+  if (!state.proposalFilter || reviewQueueIndexes(state.proposalBatch).length === 0) state.proposalBatch = null;
+  const pending = reviewQueueIndexes(state.proposalBatch);
   if (pending.length === 0) {
     state.proposalFilter = false;
     syncAllControls();

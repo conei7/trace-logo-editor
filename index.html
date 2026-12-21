@@ -83,7 +83,10 @@
             <select id="glyphSelect" class="glyph-select" aria-label="文字選択"></select>
             <button id="nextGlyph" class="icon-button glyph-nav-button" type="button" title="次の文字" aria-label="次の文字">›</button>
             <button id="statusToggle" class="status-toggle" type="button" aria-pressed="false">未完成</button>
-            <button id="proposalJump" class="proposal-chip" type="button" hidden>AI案 0</button>
+            <span class="proposal-chips">
+              <button id="proposalJump" class="proposal-chip" type="button" hidden>AI案 0</button>
+              <button id="proposalNewJump" class="proposal-chip" type="button" hidden>新着 0</button>
+            </span>
           </div>
           <div id="currentRadicals" class="current-radicals" hidden>
             <span id="currentRadicalsLabel">部首</span>
@@ -105,6 +108,10 @@
           <button id="proposalNext" class="ghost-button" type="button">次の案 ›</button>
         </div>
         <div id="proposalVariants" class="proposal-variants" role="group" aria-label="案の選択"></div>
+        <div id="proposalWeed" class="proposal-weed">
+          <button id="proposalStrike" class="ghost-button" type="button">この案を消す</button>
+          <button id="proposalUnstrike" class="ghost-button" type="button" hidden>消した案を戻す</button>
+        </div>
         <div class="proposal-actions">
           <button id="proposalAdoptDone" class="primary-button" type="button">採用して完成</button>
           <button id="proposalAdopt" class="ghost-button" type="button">採用して直す</button>

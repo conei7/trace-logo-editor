@@ -931,7 +931,7 @@ this brief, never another author's drafts:
 
 1. Pick the characters and a batch name.
 2. Start one fresh agent per model with the same prompt: read this file, design
-   the listed characters with two or three variants each, write
+   the listed characters with two or three variants each, the author's pick first, write
    `data/ai/<batch>-<model>.json` with `"source": "<model>"`, run `check` with
    `--sheet`, look at the sheet and fix, do not push.
 3. Merge and inspect, then push after the go-ahead:
@@ -945,6 +945,11 @@ python tools/glyph_proposals.py sheet --batch data/ai/<batch>.json --sources -o 
 `merge` shuffles the variants in a stable order and `check` folds identical
 shapes into one variant credited to both authors. Reviewers see 案1, 案2, …
 without the author. `status` later reports how often each source was adopted.
+
+After merging, order each character's variants by recommendation, best on the
+left (rank with `score` and the sheet, not by author). Many variants are fine:
+the owner weeds them in the app with この案を消す, which hides a variant on that
+device until 消した案を戻す.
 
 ## Review in the app
 

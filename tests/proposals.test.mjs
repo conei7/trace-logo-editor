@@ -98,9 +98,33 @@ test("a quiet redraw never loses a decision made on the version the owner had lo
     "once decided, a stale decision on another version is refused");
 });
 
+test("struck variants leave the row, the selection moves on, and the last one stays", () => {
+  const stored = new Map();
+  const item = { char: "路", createdAt: "T1", status: "pending", variants: [variant("h-0-0"), variant("v-0-0"), variant("h-0-1")] };
+  const ctx = contextFor(["loadStruck", "struckVariants", "setStruckVariants", "strikeSelectedVariant", "selectedProposalIndex"], {
+    STRUCK_STORAGE_KEY: "struck",
+    localStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
+    clamp: (value, min, max) => Math.min(max, Math.max(min, value)),
+    pendingProposalFor: (char) => (char === "路" ? item : null),
+    currentGlyph: () => ({ char: "路" }),
+    renderAll: () => {},
+    els: { proposalComment: { value: "" } },
+    state: { proposalChar: "路", proposalCreatedAt: "T1", proposalVariant: 1 }
+  });
+  ctx.strikeSelectedVariant();
+  assert.deepEqual([...ctx.struckVariants(item)], [1]);
+  assert.equal(ctx.selectedProposalIndex(item), 2, "moves to the right-hand neighbour");
+  ctx.strikeSelectedVariant();
+  assert.equal(ctx.selectedProposalIndex(item), 0, "at the end it moves left");
+  ctx.strikeSelectedVariant();
+  assert.deepEqual([...ctx.struckVariants(item)].sort(), [1, 2], "the last variant cannot be struck");
+  assert.equal(ctx.struckVariants({ ...item, createdAt: "T2" }).size, 0, "a redraw starts clean");
+});
+
 test("a redraw that arrives while its proposal is on screen starts from its first variant", () => {
   const ctx = contextFor(["selectedProposalIndex"], {
     clamp: (value, min, max) => Math.min(max, Math.max(min, value)),
+    struckVariants: () => new Set(),
     els: { proposalComment: { value: "途中のメモ" } },
     state: { proposalChar: null, proposalCreatedAt: null, proposalVariant: 0 }
   });
@@ -182,6 +206,7 @@ test("adopting writes the chosen variant through glyph history and queues the de
   const calls = [];
   const queue = [];
   const ctx = contextFor(["pendingProposalFor", "adoptedUnfinishedProposalFor", "adoptedVariantEdges", "selectedProposalIndex", "applyProposalDecisionLocally", "sendProposalDecision", "restoreAdoptedProposal", "giveUpAdoptedProposal", "decideProposal"], {
+    struckVariants: () => new Set(),
     GRID_COLS: 4, GRID_ROWS: 4,
     clamp: (value, min, max) => Math.min(max, Math.max(min, value)),
     currentGlyph: () => glyph,
@@ -226,6 +251,7 @@ test("giving up on a hand fix puts the glyph back and rejects the proposal", () 
   let answer = false;
   const els = { proposalComment: { value: "" } };
   const ctx = contextFor(["pendingProposalFor", "adoptedUnfinishedProposalFor", "adoptedVariantEdges", "selectedProposalIndex", "applyProposalDecisionLocally", "sendProposalDecision", "restoreAdoptedProposal", "giveUpAdoptedProposal", "decideProposal"], {
+    struckVariants: () => new Set(),
     GRID_COLS: 4, GRID_ROWS: 4,
     clamp: (value, min, max) => Math.min(max, Math.max(min, value)),
     currentGlyph: () => glyph,
@@ -274,6 +300,7 @@ test("a hand fix can start over from the adopted AI shape, even after erasing ev
   const history = [];
   let answer = false;
   const ctx = contextFor(["pendingProposalFor", "adoptedUnfinishedProposalFor", "adoptedVariantEdges", "selectedProposalIndex", "applyProposalDecisionLocally", "sendProposalDecision", "restoreAdoptedProposal", "giveUpAdoptedProposal", "decideProposal"], {
+    struckVariants: () => new Set(),
     GRID_COLS: 4, GRID_ROWS: 4,
     clamp: (value, min, max) => Math.min(max, Math.max(min, value)),
     currentGlyph: () => glyph,
