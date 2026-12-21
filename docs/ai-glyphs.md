@@ -665,6 +665,12 @@ as the adoption rate holds: 20 to 30 characters for now, then 50, then 100.
 Characters with too many stacked layers for the grid (愛, 億) are left out of
 batches and done in conversation at the end.
 
+**One kanji per new component.** When a component has no finished glyph yet
+(冓 before 構 and 講 were decided), put only one kanji that contains it in a
+batch, and none while a pending proposal already contains it. The others wait
+until that one is decided and then copy its form. Drawing them side by side
+gives forms that drift apart and doubles the review for nothing.
+
 ## What the owner rejects outright
 
 From the first conversational round. These outrank the house style below.
