@@ -185,6 +185,8 @@ const state = {
   proposalChar: null,
   proposalCreatedAt: null,
   proposalVariant: 0,
+  // The latest decision that moved on to the next character, so one tap can take it back.
+  lastDecision: null,
   reference: {
     font: DEFAULT_REFERENCE.font,
     transform: { ...DEFAULT_REFERENCE.transform }
@@ -241,6 +243,10 @@ const els = {
   proposalAdoptDone: document.getElementById("proposalAdoptDone"),
   proposalAdopt: document.getElementById("proposalAdopt"),
   proposalReject: document.getElementById("proposalReject"),
+  proposalReason: document.getElementById("proposalReason"),
+  proposalUndoBar: document.getElementById("proposalUndoBar"),
+  proposalUndoText: document.getElementById("proposalUndoText"),
+  proposalUndo: document.getElementById("proposalUndo"),
   aiRequestPanel: document.getElementById("aiRequestPanel"),
   aiRequestStatus: document.getElementById("aiRequestStatus"),
   aiRequestNote: document.getElementById("aiRequestNote"),
@@ -672,6 +678,7 @@ function bindEvents() {
   els.proposalAdoptDone.addEventListener("click", () => decideProposal("adopted", true));
   els.proposalAdopt.addEventListener("click", () => decideProposal("adopted", false));
   els.proposalReject.addEventListener("click", () => decideProposal("rejected", false));
+  els.proposalUndo.addEventListener("click", undoLastDecision);
   els.aiRequestSend.addEventListener("click", sendAiRequest);
   els.aiRequestNote.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.isComposing) sendAiRequest();
@@ -3935,6 +3942,7 @@ async function sendAiRequest() {
 
 function renderProposalPanel() {
   renderAiRequest();
+  renderDecisionUndo();
   const pendingCount = reviewQueueIndexes().length;
   els.proposalJump.hidden = pendingCount === 0 && !state.proposalFilter;
   els.proposalJump.textContent = `AI案 ${pendingCount}`;
@@ -3959,6 +3967,11 @@ function renderProposalPanel() {
   els.proposalComment.hidden = !item && !fixing;
   els.proposalWeed.hidden = !item || item.variants.length < 2;
   els.proposalPanel.classList.toggle("is-fixing", Boolean(fixing));
+  // On a phone, working through the queue swaps the editor's header and canvas-first order for a
+  // layout where the shapes and the buttons share one screen (see styles.css).
+  document.body.classList.toggle("is-reviewing", Boolean(state.proposalFilter && (item || fixing)));
+  document.body.classList.toggle("is-choosing", Boolean(state.proposalFilter && item));
+  els.proposalReason.hidden = !item;
   if (fixing) {
     els.proposalNote.textContent = "採用済み・手直し中";
     els.proposalNext.disabled = pendingCount <= 1;
@@ -3979,7 +3992,9 @@ function renderProposalPanel() {
 
   const selected = selectedProposalIndex(item);
   const replacing = glyph.activeEdges.size > 0;
-  els.proposalNote.textContent = [item.variants[selected].note, item.note].filter(Boolean).join(" / ");
+  els.proposalNote.textContent = `案${selected + 1}を選択中（全${item.variants.length}案）`;
+  els.proposalReason.textContent = [item.variants[selected].note, item.note].filter(Boolean).join(" / ");
+  els.proposalReason.hidden = !els.proposalReason.textContent;
   els.proposalNext.disabled = pendingCount <= 1;
   els.proposalAdoptDone.textContent = replacing ? "置き換えて完成" : "採用して完成";
   els.proposalAdopt.textContent = replacing ? "置き換えて直す" : "採用して直す";
@@ -3989,7 +4004,8 @@ function renderProposalPanel() {
   els.proposalStrike.disabled = item.variants.length - struck.size <= 1;
   els.proposalUnstrike.hidden = struck.size === 0;
   els.proposalUnstrike.textContent = `消した案を戻す（${struck.size}）`;
-  els.proposalVariants.replaceChildren(...item.variants.flatMap((variant, index) => {
+  els.proposalVariants.classList.toggle("is-many", item.variants.length - struck.size > 5);
+  els.proposalVariants.replaceChildren(realGlyphTile(glyph.char), ...item.variants.flatMap((variant, index) => {
     if (struck.has(index)) return [];
     const button = document.createElement("button");
     button.type = "button";
@@ -4007,6 +4023,19 @@ function renderProposalPanel() {
     button.append(label);
     return button;
   }));
+}
+
+// The real character at the size of the variants, so shapes are compared side by side.
+function realGlyphTile(char) {
+  const figure = document.createElement("span");
+  figure.className = "proposal-variant proposal-real";
+  const real = document.createElement("b");
+  real.textContent = char;
+  real.style.fontFamily = state.reference.font;
+  const label = document.createElement("span");
+  label.textContent = "実物";
+  figure.append(real, label);
+  return figure;
 }
 
 function proposalThumb(glyph, labelText, active) {
@@ -4088,6 +4117,7 @@ function decideProposal(status, markDone) {
   if (!item) return;
   const variant = selectedProposalIndex(item);
   const replacedEdges = status === "adopted" ? [...glyph.activeEdges] : [];
+  const before = glyphHistorySnapshot(glyph);
 
   if (status === "adopted") {
     const edges = item.variants[variant].activeEdges.filter((id) => isAllowedEdgeIdForGlyph(id, glyph));
@@ -4113,11 +4143,64 @@ function decideProposal(status, markDone) {
   sendProposalDecision(decision);
 
   if (status === "adopted" && !markDone) {
+    state.lastDecision = null; // Still on this character: AI案に戻す and やめて却下 take it back.
     syncAllControls();
     renderAll();
     return;
   }
+  state.lastDecision = {
+    char: item.char, createdAt: decision.createdAt, status, variant,
+    comment: decision.comment, before, after: glyphShapeKey(glyph)
+  };
   goToNextProposal();
+}
+
+function glyphShapeKey(glyph) {
+  return `${glyph.status}:${[...glyph.activeEdges].sort().join(" ")}`;
+}
+
+// Only while nothing has happened to the character since: a later edit or redraw must not be lost.
+function undoableDecision() {
+  const last = state.lastDecision;
+  if (!last) return null;
+  const item = state.proposals.get(last.char);
+  const index = state.glyphs.findIndex((glyph) => glyph.char === last.char);
+  if (!item || item.status !== last.status || (item.createdAt || null) !== last.createdAt) return null;
+  if (index < 0 || glyphShapeKey(state.glyphs[index]) !== last.after) return null;
+  return { ...last, index };
+}
+
+function renderDecisionUndo() {
+  const last = undoableDecision();
+  els.proposalUndoBar.hidden = !last;
+  if (!last) return;
+  els.proposalUndoText.textContent = last.status === "adopted"
+    ? `「${last.char}」を案${last.variant + 1}で完成にしました`
+    : `「${last.char}」を却下しました`;
+}
+
+function undoLastDecision() {
+  const last = undoableDecision();
+  state.lastDecision = null;
+  if (!last) {
+    renderAll();
+    return;
+  }
+  const glyph = state.glyphs[last.index];
+  if (last.status === "adopted") withHistory(() => applyGlyphHistorySnapshot(glyph, last.before), glyph);
+  sendProposalDecision({
+    char: last.char, createdAt: last.createdAt, status: "pending",
+    variant: null, final: false, comment: "", decidedAt: new Date().toISOString()
+  });
+  // Back on the character as it was left: same variant picked, same comment typed.
+  clearGlyphSearch();
+  state.proposalFilter = true;
+  if (state.proposals.get(last.char).batch !== state.proposalBatch) state.proposalBatch = null;
+  state.proposalChar = last.char;
+  state.proposalCreatedAt = last.createdAt;
+  state.proposalVariant = last.variant;
+  els.proposalComment.value = last.comment;
+  focusGlyph(last.index);
 }
 
 function restoreAdoptedProposal(glyph) {
@@ -4175,14 +4258,16 @@ function applyProposalDecisionLocally(items, decision) {
   const item = items.get(decision.char);
   if (!item || (item.createdAt || null) !== (decision.createdAt || null)) return;
   const givingUp = item.status === "adopted" && decision.status === "rejected";
-  if (item.status !== "pending" && !givingUp) return;
+  const reopening = item.status !== "pending" && decision.status === "pending";
+  if (item.status !== "pending" && !givingUp && !reopening) return;
   const next = {
     ...item,
     status: decision.status,
     chosen: decision.variant,
     comment: decision.comment,
-    decidedAt: decision.decidedAt
+    decidedAt: reopening ? null : decision.decidedAt
   };
+  if (reopening) delete next.replacedEdges;
   if (Array.isArray(decision.replacedEdges)) next.replacedEdges = decision.replacedEdges;
   if (givingUp && Number.isInteger(item.chosen)) next.triedVariant = item.chosen;
   items.set(decision.char, next);

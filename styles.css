@@ -775,8 +775,8 @@ button:disabled {
 
 .proposal-variants {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  overflow-x: auto;
 }
 
 .proposal-variant {
@@ -784,7 +784,7 @@ button:disabled {
   flex: 0 0 auto;
   gap: 2px;
   justify-items: center;
-  width: 76px;
+  width: 100px;
   padding: 4px;
   border: 2px solid var(--line);
   border-radius: 7px;
@@ -796,8 +796,8 @@ button:disabled {
 
 .proposal-variant svg {
   display: block;
-  width: 56px;
-  height: 56px;
+  width: 84px;
+  height: 84px;
 }
 
 .proposal-variant.is-active {
@@ -820,6 +820,47 @@ button:disabled {
 .proposal-panel input:focus {
   outline: 2px solid var(--amber);
   outline-offset: 1px;
+}
+
+.proposal-real {
+  border-style: dashed;
+  background: transparent;
+}
+
+.proposal-real b {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  color: #6f6a62;
+  font-size: 66px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.proposal-reason {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.proposal-undo {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fffefa;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.proposal-undo[hidden] {
+  display: none;
 }
 
 .proposal-weed {
@@ -1292,17 +1333,75 @@ input[type="checkbox"] {
     padding: 10px;
   }
 
+  /* Every variant is on screen at once: no sideways scrolling to find the fifth one. */
+  .proposal-variants {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .proposal-actions button {
+    font-size: clamp(12px, 3.9vw, 15px);
+    white-space: nowrap;
+  }
+
+  .proposal-variants.is-many {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
   .proposal-variant {
-    width: 58px;
+    width: auto;
   }
 
-  .proposal-variant svg {
-    width: 46px;
-    height: 46px;
+  .proposal-variant svg,
+  .proposal-real b {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
   }
 
-  .proposal-variant span {
+  .proposal-real b {
+    font-size: 19vw;
+  }
+
+  .is-many .proposal-real b {
+    font-size: 14vw;
+  }
+
+  .proposal-panel.is-fixing .proposal-variants {
+    display: flex;
+  }
+
+  /* Working through the queue: the header shrinks to one row, and while choosing the panel comes
+     before the canvas, so shapes and buttons fit one screen. Leaving the queue (tap AI案) brings
+     the full header back. */
+  .is-reviewing .topbar {
+    padding: 8px 10px;
+  }
+
+  .is-reviewing .topbar .eyebrow,
+  .is-reviewing .current-radicals,
+  .is-reviewing .glyph-select,
+  .is-reviewing .glyph-nav-button,
+  .is-reviewing .status-toggle,
+  .is-choosing .toolbar {
     display: none;
+  }
+
+  .is-choosing .proposal-panel {
+    order: 1;
+  }
+
+  .is-choosing .topbar {
+    order: 0;
+  }
+
+  .proposal-undo {
+    order: 4;
+    padding: 6px 10px;
+  }
+
+  .is-choosing .proposal-undo {
+    order: 1;
   }
 
   /* While fixing, the two thumbnails are the only view of the finished look: larger, labelled. */
