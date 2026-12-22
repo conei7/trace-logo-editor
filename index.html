@@ -118,7 +118,13 @@
           <button id="proposalReject" class="danger-button" type="button">却下</button>
         </div>
         <input id="proposalComment" type="text" maxlength="200" placeholder="直してほしい点（任意）" aria-label="AI案へのコメント" autocomplete="off" enterkeyhint="done">
+        <p id="proposalReason" class="proposal-reason" hidden></p>
       </section>
+
+      <div id="proposalUndoBar" class="proposal-undo" hidden>
+        <span id="proposalUndoText" role="status"></span>
+        <button id="proposalUndo" class="ghost-button" type="button">取り消す</button>
+      </div>
 
       <section class="canvas-stage" aria-label="編集キャンバス">
         <canvas id="editorCanvas"></canvas>

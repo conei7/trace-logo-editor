@@ -639,7 +639,27 @@ def cmd_harvest(args):
     project, proposals = load("project.json"), load("proposals.json")
     glyphs = {glyph["char"]: glyph for glyph in project["glyphs"]}
     added = 0
-    for item in proposals.get("items", {}).values():
+    # The owner may keep fixing a glyph after its adoption was harvested: bring the record up to its
+    # present shape. A decision taken back and made anew is only named, since reasons are hand-written.
+    refreshed, changed = [], []
+    items = proposals.get("items", {})
+    for entry in log["verdicts"]:
+        item = items.get(entry["char"])
+        if not item or item["status"] == "pending" or entry.get("proposal") != item.get("createdAt"):
+            continue
+        shape = set(stroke_edges(entry["strokes"]))
+        chosen = item["status"] == "adopted" and shape == set(item["variants"][item["chosen"]]["activeEdges"])
+        if entry["verdict"].startswith("adopted") != chosen:
+            changed.append(entry["char"])
+        elif chosen:
+            now = glyphs.get(entry["char"], {}).get("activeEdges", [])
+            before = set(stroke_edges(entry["edited_to"])) if "edited_to" in entry else shape
+            if before != set(now):
+                entry.pop("edited_to", None)
+                if set(now) != shape:
+                    entry["edited_to"] = edges_to_strokes(now)
+                refreshed.append(entry["char"])
+    for item in items.values():
         if item["status"] == "pending" or (item["char"], item.get("createdAt")) in seen:
             continue
         # Choices made in conversation are written to the file by hand, with the owner's words.
@@ -665,6 +685,10 @@ def cmd_harvest(args):
             added += 1
     path.write_text(json.dumps(log, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"added {added} verdicts to {path}")
+    if refreshed:
+        print(f"brought up to the present shape: {''.join(refreshed)}")
+    if changed:
+        print(f"decided anew since they were recorded, fix by hand: {''.join(dict.fromkeys(changed))}")
     dropped = [item["char"] for item in proposals.get("items", {}).values() if item.get("droppedRedraw")]
     if dropped:
         print(f"decided on the version before a redraw (the redraw was never seen): {''.join(dropped)}")

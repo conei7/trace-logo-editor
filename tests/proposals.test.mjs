@@ -205,7 +205,7 @@ test("adopting writes the chosen variant through glyph history and queues the de
   const glyph = { char: "路", status: "未完成", activeEdges: new Set(["v-4-0"]), lockedEdges: new Set(), activePoints: new Set(["p-1-1"]), candidateScores: { x: 1 } };
   const calls = [];
   const queue = [];
-  const ctx = contextFor(["pendingProposalFor", "adoptedUnfinishedProposalFor", "adoptedVariantEdges", "selectedProposalIndex", "applyProposalDecisionLocally", "sendProposalDecision", "restoreAdoptedProposal", "giveUpAdoptedProposal", "decideProposal"], {
+  const ctx = contextFor(["pendingProposalFor", "adoptedUnfinishedProposalFor", "adoptedVariantEdges", "selectedProposalIndex", "applyProposalDecisionLocally", "sendProposalDecision", "restoreAdoptedProposal", "giveUpAdoptedProposal", "glyphHistorySnapshot", "glyphShapeKey", "decideProposal"], {
     struckVariants: () => new Set(),
     GRID_COLS: 4, GRID_ROWS: 4,
     clamp: (value, min, max) => Math.min(max, Math.max(min, value)),
@@ -250,7 +250,7 @@ test("giving up on a hand fix puts the glyph back and rejects the proposal", () 
   const history = [];
   let answer = false;
   const els = { proposalComment: { value: "" } };
-  const ctx = contextFor(["pendingProposalFor", "adoptedUnfinishedProposalFor", "adoptedVariantEdges", "selectedProposalIndex", "applyProposalDecisionLocally", "sendProposalDecision", "restoreAdoptedProposal", "giveUpAdoptedProposal", "decideProposal"], {
+  const ctx = contextFor(["pendingProposalFor", "adoptedUnfinishedProposalFor", "adoptedVariantEdges", "selectedProposalIndex", "applyProposalDecisionLocally", "sendProposalDecision", "restoreAdoptedProposal", "giveUpAdoptedProposal", "glyphHistorySnapshot", "glyphShapeKey", "decideProposal"], {
     struckVariants: () => new Set(),
     GRID_COLS: 4, GRID_ROWS: 4,
     clamp: (value, min, max) => Math.min(max, Math.max(min, value)),
@@ -299,7 +299,7 @@ test("a hand fix can start over from the adopted AI shape, even after erasing ev
   const queue = [];
   const history = [];
   let answer = false;
-  const ctx = contextFor(["pendingProposalFor", "adoptedUnfinishedProposalFor", "adoptedVariantEdges", "selectedProposalIndex", "applyProposalDecisionLocally", "sendProposalDecision", "restoreAdoptedProposal", "giveUpAdoptedProposal", "decideProposal"], {
+  const ctx = contextFor(["pendingProposalFor", "adoptedUnfinishedProposalFor", "adoptedVariantEdges", "selectedProposalIndex", "applyProposalDecisionLocally", "sendProposalDecision", "restoreAdoptedProposal", "giveUpAdoptedProposal", "glyphHistorySnapshot", "glyphShapeKey", "decideProposal"], {
     struckVariants: () => new Set(),
     GRID_COLS: 4, GRID_ROWS: 4,
     clamp: (value, min, max) => Math.min(max, Math.max(min, value)),
@@ -334,6 +334,107 @@ test("a hand fix can start over from the adopted AI shape, even after erasing ev
   assert.deepEqual(history, ["老", "老"], "each restore goes through undo history");
   assert.equal(queue.length, 0, "restoring sends no decision");
   assert.equal(ctx.state.proposals.get("老").status, "adopted");
+});
+
+test("one tap takes back the latest decision, on the device and on the server", () => {
+  const makeGlyph = (char, ...edges) => ({ char, status: "未完成", activeEdges: new Set(edges), lockedEdges: new Set(edges), activePoints: new Set(), candidateScores: {} });
+  const glyphs = [makeGlyph("段", "h-3-3"), makeGlyph("著")];
+  const queue = [];
+  let server = applyProposalBatch(emptyProposalDoc(), batch([
+    { char: "段", variants: [variant("h-0-0"), variant("v-0-0")] },
+    { char: "著", variants: [variant("h-1-1")] }
+  ]), "T1").doc;
+  const ctx = contextFor(["pendingProposalFor", "adoptedUnfinishedProposalFor", "selectedProposalIndex", "applyProposalDecisionLocally", "sendProposalDecision", "normalizeStatus", "glyphHistorySnapshot", "applyGlyphHistorySnapshot", "glyphShapeKey", "undoableDecision", "renderDecisionUndo", "undoLastDecision", "decideProposal"], {
+    struckVariants: () => new Set(),
+    GRID_COLS: 4, GRID_ROWS: 4,
+    clamp: (value, min, max) => Math.min(max, Math.max(min, value)),
+    isAllowedEdgeIdForGlyph: () => true,
+    pointFromId: () => true,
+    withHistory: (fn) => fn(),
+    queuedProposalDecisions: () => queue,
+    saveQueuedProposalDecisions: () => {},
+    flushProposalDecisions: () => { while (queue.length) server = applyProposalDecision(server, queue.shift(), "T2"); },
+    clearGlyphSearch: () => {},
+    syncAllControls: () => {},
+    renderAll: () => {},
+    els: { proposalComment: { value: "" }, proposalUndoBar: {}, proposalUndoText: {} },
+    state: { glyphs, current: 0, lastDecision: null, proposalFilter: true, proposalBatch: "t", proposalChar: "段", proposalCreatedAt: "T1", proposalVariant: 1,
+      proposals: new Map(Object.entries(JSON.parse(JSON.stringify(server.items)))) }
+  });
+  ctx.currentGlyph = () => glyphs[ctx.state.current];
+  ctx.goToNextProposal = () => { ctx.state.current = 1; ctx.state.proposalFilter = false; };
+  ctx.focusGlyph = (index) => { ctx.state.current = index; };
+
+  ctx.els.proposalComment.value = "左を短く";
+  ctx.decideProposal("adopted", true);
+  assert.equal(server.items["段"].status, "adopted");
+  assert.equal(glyphs[0].status, "完成");
+  ctx.renderDecisionUndo();
+  assert.equal(ctx.els.proposalUndoBar.hidden, false);
+  assert.equal(ctx.els.proposalUndoText.textContent, "「段」を案2で完成にしました");
+
+  ctx.undoLastDecision();
+  assert.deepEqual([server.items["段"].status, server.items["段"].chosen, server.items["段"].decidedAt], ["pending", null, null]);
+  assert.equal(ctx.state.proposals.get("段").status, "pending");
+  assert.equal(Object.hasOwn(ctx.state.proposals.get("段"), "replacedEdges"), false);
+  assert.deepEqual([...glyphs[0].activeEdges], ["h-3-3"], "the glyph holds what it held before");
+  assert.equal(glyphs[0].status, "未完成");
+  assert.deepEqual([ctx.state.current, ctx.state.proposalFilter, ctx.state.proposalVariant, ctx.els.proposalComment.value], [0, true, 1, "左を短く"]);
+  ctx.renderDecisionUndo();
+  assert.equal(ctx.els.proposalUndoBar.hidden, true, "one decision is taken back once");
+
+  ctx.decideProposal("rejected", false);
+  assert.equal(server.items["段"].status, "rejected");
+  ctx.undoLastDecision();
+  assert.equal(server.items["段"].status, "pending");
+  assert.deepEqual([...glyphs[0].activeEdges], ["h-3-3"]);
+
+  ctx.decideProposal("adopted", true);
+  glyphs[0].activeEdges.add("d1-1-1");
+  ctx.renderDecisionUndo();
+  assert.equal(ctx.els.proposalUndoBar.hidden, true, "a later edit is never thrown away");
+  ctx.undoLastDecision();
+  assert.equal(server.items["段"].status, "adopted");
+  assert.equal(glyphs[0].activeEdges.has("d1-1-1"), true);
+});
+
+test("a taken-back decision still waiting to be sent survives a reload of the proposals", () => {
+  const ctx = contextFor(["applyProposalDecisionLocally"], {});
+  const items = new Map([["段", { char: "段", status: "pending", createdAt: "T1", chosen: null, variants: [variant("h-0-0")] }]]);
+  for (const decision of [
+    { char: "段", createdAt: "T1", status: "adopted", variant: 0, comment: "", decidedAt: "T2", replacedEdges: ["h-1-1"] },
+    { char: "段", createdAt: "T1", status: "pending", variant: null, comment: "", decidedAt: "T3" }
+  ]) ctx.applyProposalDecisionLocally(items, decision);
+  assert.deepEqual([items.get("段").status, items.get("段").chosen, items.get("段").decidedAt], ["pending", null, null]);
+});
+
+test("the review row shows the real character beside every variant and says why each was drawn", () => {
+  const element = (tag) => ({ tag, children: [], style: {}, dataset: {}, attributes: {}, hidden: false, textContent: "",
+    classList: { set: new Set(), toggle(name, on) { on ? this.set.add(name) : this.set.delete(name); } },
+    append(...nodes) { this.children.push(...nodes); }, replaceChildren(...nodes) { this.children = nodes; }, setAttribute(name, value) { this.attributes[name] = value; } });
+  const cache = {};
+  const els = new Proxy(cache, { get: (target, name) => (target[name] ??= element(name)) });
+  const body = element("body");
+  const glyph = { char: "処", status: "未完成", activeEdges: new Set() };
+  const item = { char: "処", status: "pending", createdAt: "T1", batch: "t", note: "全体の話", variants: Array.from({ length: 6 }, (_, i) => ({ ...variant(`h-0-${i % 5}`), note: `理由${i + 1}` })) };
+  const ctx = contextFor(["realGlyphTile", "selectedProposalIndex", "renderProposalPanel"], {
+    els, document: { body, createElement: element },
+    renderAiRequest() {}, renderDecisionUndo() {}, reviewQueueIndexes: () => [0], newestProposalBatch: () => "t",
+    currentGlyph: () => glyph, pendingProposalFor: () => item, adoptedUnfinishedProposalFor: () => null,
+    struckVariants: () => new Set(), clamp: (value, min, max) => Math.min(max, Math.max(min, value)),
+    proposalPreviewGlyph: () => ({}), buildSvg: () => "<svg/>",
+    state: { proposalFilter: true, proposalBatch: null, proposalChar: "処", proposalCreatedAt: "T1", proposalVariant: 1, reference: { font: "serif" } }
+  });
+  ctx.renderProposalPanel();
+  const tiles = els.proposalVariants.children;
+  assert.equal(tiles.length, 7);
+  assert.equal(tiles[0].children[0].textContent, "処");
+  assert.equal(els.proposalReason.textContent, "理由2 / 全体の話");
+  assert.equal(els.proposalNote.textContent, "案2を選択中（全6案）");
+  assert.deepEqual([...body.classList.set], ["is-reviewing", "is-choosing"]);
+  ctx.state.proposalFilter = false;
+  ctx.renderProposalPanel();
+  assert.deepEqual([...body.classList.set], [], "outside the queue the full editor header stays");
 });
 
 test("the proposals API never touches the shared project file", async () => {

@@ -67,6 +67,12 @@ not work out, `やめて却下` puts back what the glyph held before adoption an
 the proposal. While a glyph is being fixed, the panel shows its current shape at the
 font's real weight (`いまの形`) next to the adopted AI shape.
 
+While choosing, the real character stands next to every variant at the same size. On a
+phone the variants, the buttons and the note fit one screen, with the canvas below them;
+tap the `AI案` chip to leave the queue and get the full editor header back. After
+adopt-and-finish or reject, `取り消す` under the panel takes the latest decision back, as
+long as nobody has edited that glyph since.
+
 The glyph list always shows the glyph being edited and scrolls to it when it changes;
 when the selected tab would leave it out, it appears there with a dashed border.
 
