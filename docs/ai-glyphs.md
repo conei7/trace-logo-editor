@@ -26,6 +26,90 @@ Batch generation, including the two-model comparison below, waits for an
 explicit request. In the first trial, characters with four stacked layers
 (愛) were judged not good enough to delegate.
 
+## What the decisions add up to
+
+Counted on 2026-12-22 over the 895 finished kanji and the 917 entries in
+[ai-glyph-verdicts.json](ai-glyph-verdicts.json). Where a round further down
+says something else, this section wins; a count such as 33/42 means 33 of the
+42 finished glyphs that could show it.
+
+**Fixes add strokes.** Of 476 adopted proposals, 230 were fixed by hand. The
+fixes added 790 edges and removed 475; 156 characters ended with more edges
+and 26 with fewer. Leaving out a component or a defining stroke is still the
+most likely reason for a fix.
+
+**Rules that hold**
+
+- 冂 has its hook (20/24; without: 南 病 興 冊), 寸 has its hook (18/18).
+- The right dot of 忄 is `11-22` (4/4).
+- The first stroke of 訁 is the slant `00-11` (24/25; only 講 has a bar).
+- 广 keeps its dot (12, against 広 度 底 without).
+- 氵 is two short bars and a slant, `01-11; 02-12; 13-04` (33/42). Eight use
+  slants because the right side starts at x = 1 (湖 港 酒 液 潔 減 激 源).
+- A narrow 艹 beside or over a part is a bar, two ╲ and a bar, as in 漢 満 護
+  勤 敬 構 講 (7/7). Where vertical stubs were offered next to it, ╲╲ won
+  5 of 5. A full-width 艹 is `01-41; 10-11; 30-31`.
+- A 日, 白 or 目 squeezed into one row gets a V: 22, against 7 empty (晴 昼 朝
+  者 昭 唱 照), 5 with a divider and 1 with ╲╲ (線).
+
+**Rules that changed**
+
+- **A one-row 貝 takes two ╲, not a V.** The V is in 責 賀 積 資 績 貸, all
+  decided by 11-23 (貧 and 賞 of the same day have ╱╱ and ╲╲). All four
+  decided since then ended with ╲╲: 貨 慣 遺 were edited to it, and in 貴 it
+  was chosen over the V.
+- **Stacked parts need not touch.** 77 finished glyphs have an empty row, and
+  of 40 adopted variants with one, 34 kept it. The legs of 貝, 心, 示, 八 and
+  灬 may float. Close the gap when 木, 土 or the like hangs below, as in 梨 奈
+  典 若. The note `check` prints about it is a hint, not an error.
+- **Tails on legs that start on row 3** are common, not required: 19 have
+  them, 14 do not (果 関 漁 菜 英 栄 束 …). Hand fixes added tails four times
+  (欠 失 笑 災) and never took them away, so draw them when there is room.
+- **宀 without its dot** is normal when the part below needs four rows: 17
+  keep the dot, 12 put the roof on the top row (室 寒 宮 実 害 官 察 富 寄 憲
+  宣 宙).
+- **The left stroke of 厂 and 广** goes one column in and then sweeps to the
+  lower left in 22, runs straight down the left edge in 14. Offer the first.
+- **灬** as four slants, `13-04; 13-24; 23-34; 33-44`, is only the most common
+  form (8). Copy the finished glyph with the same part above it.
+
+**How many variants.** Share adopted without a fix: 43% with one variant, 62%
+with two, 71% with three or four, 71% with five to eight. The median decision
+took 10 seconds with two to four variants and 28 with five to eight (64 when
+it was then fixed). **Queue three or four.** With two variants the first was
+chosen 66 times in 98. Denser or lighter variants were not preferred. A shape
+that several models drew alike was chosen 7 times in 20, about chance, so do
+not rank it higher for that.
+
+**Pending characters that wait for each other.** These pairs share a component
+that is not decided yet, against "One kanji per new component": 識 織 職, 像 象,
+復 複, 能 態, 独 犯 (their 犭 differ). Once one is decided, redraw the others
+from it.
+
+### Pending characters off the house style
+
+Checked on 2026-12-22 against the 65 pending characters. A blind reader read
+the first variant of all 65, so these are matters of style, not legibility.
+The redraws are not in the queue; they wait for the go-ahead.
+
+| Char | What is off | Redraw |
+| --- | --- | --- |
+| 賃 | 貝 is a two-row box with legs leaving its middle; no finished glyph has that | `21-41; 12-42; 13-33; 04-14; 34-44; 01-02; 31-33; 12-13; 12-23; 22-33; 10-01; 40-31` |
+| 費 | V in the one-row 貝 | `00-40; 01-41; 02-42; 13-33; 04-14; 34-44; 10-13; 30-33; 40-41; 01-02; 12-23; 22-33; 12-03`<br>`00-40; 01-41; 02-42; 13-33; 04-14; 34-44; 10-13; 30-33; 40-41; 01-02; 12-23; 22-33` |
+| 豊 | 1 and 2 lack the verticals of 曲, 3 leaves the 口 of 豆 open | `01-41; 02-42; 13-33; 04-44; 10-13; 30-33; 01-02; 41-42; 13-24; 33-24` |
+| 損 | V in 貝, or 貝 empty | `20-40; 01-41; 22-42; 03-13; 23-43; 04-14; 10-14; 20-21; 40-41; 22-23; 42-43; 22-44; 32-43; 22-13; 33-24` |
+| 態 | 月 in 能 has no inner bar and 厶 is a triangle, unlike 熊 | `01-21; 31-41; 02-22; 33-43; 34-44; 20-23; 30-31; 01-03; 32-33; 23-34; 10-01; 40-31; 42-33; 13-04`<br>`01-21; 31-41; 02-22; 32-42; 23-33; 24-34; 20-22; 30-32; 01-02; 03-04; 43-44; 13-24; 10-01; 40-31; 41-32` |
+| 貿 | the top differs from the finished 留 | `20-40; 02-42; 13-33; 04-14; 34-44; 30-31; 40-42; 01-02; 12-13; 32-33; 11-33; 12-23; 10-01; 31-22` |
+| 質 | V in the one-row 貝 | `00-10; 30-40; 01-11; 31-41; 12-32; 13-33; 04-14; 34-44; 00-02; 30-33; 11-13; 41-42; 12-23; 22-33`<br>`01-11; 31-41; 12-32; 13-33; 04-14; 34-44; 01-02; 11-13; 31-33; 41-42; 12-23; 22-33; 10-01; 40-31` |
+| 勢 | 坴 lacks its right leg `11-22`, which the owner added in 熱 | `00-20; 01-41; 02-22; 03-43; 34-44; 10-12; 30-31; 41-42; 22-23; 43-44; 11-22; 21-32; 11-02; 31-22; 23-14` |
+| 備 | narrow 艹 drawn with two verticals | `20-40; 11-41; 22-42; 23-43; 34-44; 01-04; 11-14; 22-24; 32-34; 42-44; 20-31; 30-41; 10-01` |
+| 暴 | leaves out either the 八 of 共 or the dots of 水 | `10-30; 01-41; 02-42; 14-24; 10-12; 30-32; 22-24; 32-43; 33-44; 12-03; 13-04` |
+| 殺 | 㐅 is one cell wide and sits left of the stem of 木; in 希 the owner made it a big X | `30-40; 02-22; 32-42; 30-31; 40-41; 12-14; 00-22; 12-23; 33-44; 20-02; 12-03; 42-24` |
+
+A blind reader read 10 of the first 11 redraws. The miss was the first 費,
+read as 賀 with low confidence; the second 費 was added afterwards and has not
+been read blind.
+
 ## Decisions so far
 
 - 流: the left stroke of 川 bends out to the lower left even beside 氵 (chosen
@@ -263,7 +347,7 @@ g6-a (first dense batch): all 20 adopted, 8 as drawn (覚 管 器 営 往 保 �
 12 fixed, 0 rejected. Dense characters work. The fixes:
 
 - **A 日 or 目 squeezed into one row gets a V inside** (`11-22; 31-22` style),
-  as in 胃 and 責: the owner added it to 皇, 宣 and 借. Do it from the start.
+  as in 胃 (貝 now takes ╲╲ instead): the owner added it to 皇, 宣 and 借. Do it from the start.
 - 害: 丰 is `11-31; 12-32` plus the long bar `03-43` that is also the top of
   口, with the vertical `20-23` from the roof down.
 - 舎: the vertical of 干 runs from the roof's apex (`20-22`) to a long bar
@@ -402,7 +486,8 @@ Next decisions: 達 adopted as drawn; 兆 典 努 働 徳 栃 梨 adopted with f
 熱 still being fixed.
 
 - 典 (third try): 「なんで上と下が離れてんの?」. Parts stacked in one
-  character touch; no empty row between them. 曲 is `01-31; 02-32`, the
+  character touch; no empty row between them (true here, too strong as a
+  general rule; see "Rules that changed"). 曲 is `01-31; 02-32`, the
   verticals `10-13; 20-23`, the sides `01-03; 31-33`, and its bottom is the
   long bar `03-43`, with the legs `13-04; 23-34`.
 - 梨: 木 at the bottom pokes up one row to touch what is above (`22-23`, as
@@ -579,7 +664,7 @@ fix; 旗 being fixed.
   02-42; 03-43`). 白's tick is the slant `30-21`, as in 源. 小 is `13-14`
   with the legs `13-04; 13-24`.
 - 貨: the one-row 貝 takes two ╲ inside (`12-23; 22-33`), as in 賞; 貧 has
-  two ╱. The V stays the default (賀 貸 資 責).
+  two ╱. (Later 貝 all took ╲╲; see "Rules that changed".)
 - 愛: copy the finished glyph for 心 and 夂 squeezed under 冖.
 
 Then: 挙 鏡 adopted as drawn; 協 機 議 旗 adopted with fixes; 競 being fixed.
@@ -651,6 +736,45 @@ fixes; 演 being fixed.
 - 焼: 尭 is the bars `21-41; 22-42; 23-43` on the vertical `30-32`, with two
   ╲ under the second bar (`22-33; 32-43`). 儿 is `33-24` and `33-34;
   43-44` on `34-44`.
+
+Then, up to 12-20, including the two model comparisons (cmp-a 19 characters,
+17 as drawn; cmp-b 27 decided, 16 as drawn, 熟 rejected). Of the 70 characters
+decided in December, 23 were fixed; 12 gained edges and 1 lost some.
+The fixes, together with the last ones from November:
+
+- 演: 寅 has long legs that cross in the box (`22-44; 42-24`), and the 八
+  below disappears into them. Still being fixed.
+- 応: 心 is `22-24-34-33` with the dots `21-32` and `43-44`, and a full-height
+  `11-14` on the left.
+- 額: 客's 夂 keeps its bar (`02-12`).
+- 慣: 貝 has ╲╲, and the bar of 毌 reaches the 忄 (`11-41`).
+- 義: 我 keeps both the ノ `13-04` and the slant `32-43`.
+- 逆: 屰 ends in a ノ into ⻌ (`31-33; 33-24`), not a vertical.
+- 救: 求's dot joins its ノ into one long stroke (`30-03`).
+- 境: 儿's left leg is the long ノ `42-24`.
+- 護: 又 is `23-34-44` with the ノ `33-24`, and 隹 gets its tick `21-12`.
+- 航: 亢's bar runs into 舟 (`02-32`).
+- 興: both side walls are double (`01-03; 10-13`, `30-33; 40-43`), and 同 is a
+  diamond with its tails (`21-32; 12-23; 21-12; 32-23`).
+- 採: 木 sits low, with its bar on row 3 (`23-43; 32-34; 33-24; 33-44`), and
+  爫 is `21-32; 31-42; 41-32` over it.
+- 務: 矛 gets the ╲ `01-12`.
+- 遺: 貝's V became ╲╲.
+- 敬: 句's inner stroke is a vertical in the middle (`21-24`), and the bar
+  stops short of it (`02-12`).
+- 劇: the last stroke of 豕 is the ノ `23-14`, not a ╲.
+- 厳: 攵 is crossed low (`32-14; 43-34; 33-44`) under the bar `31-41`.
+- 誤: 訁 starts with the slant `00-11`, not a bar.
+- 穀: 几 has a vertical left leg (`30-31`), 殳's bar joins 禾 (`12-42`), and
+  禾 has its left leg `12-03`.
+- 座: each 人 sits one row lower with a stub on top (`11-12; 12-03; 12-23` and
+  `31-32; 32-23; 32-43`), so the two touch.
+- 裁: 衣 is complete (`03-23; 10-14; 13-04; 13-24`), and 戈's ノ is long
+  (`42-24; 23-14`).
+- 蚕: the second bar of 天 is full width (`01-41`).
+- 樹: 寸 gets its hook (`24-34`).
+- 衆: the lower left stroke is a ノ from the stem (`23-14`), not a stub.
+- 衛: the ノ of 彳 is long (`20-02`) from a short bar (`10-20`).
 
 When a hand fix fails, the owner can now press `やめて却下` in the app: the
 glyph goes back to what it held before adoption and the proposal becomes
@@ -800,6 +924,9 @@ group as soon as it is drawn (a few characters at a time is fine), skip the
 blind reading when it would hold things up, and come back to the unsure ones
 when the owner's fixes and rejections say what was wrong. Drawing can be
 split among subagents; push each one's file as it arrives.
+
+**On hold since 2026-12-22:** the owner decided to bring the queue (65) down
+before anything new is drawn. Topping the queue up, as described next, resumes after that.
 
 **Keep about 100 waiting, and redraw them as the lessons arrive.** The owner
 reviews on the train and rarely gets through more than 100 in one sitting, so
