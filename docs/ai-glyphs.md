@@ -1026,7 +1026,7 @@ finisher, then blind readers and a fresh critic. All agents ran at the highest e
   in between them (93%).
 - 330 new variants went into the queue. 94 characters wait in front with 192 variants in
   view; 18 wait behind. Nothing that waited before was dropped.
-- For 44 characters the redraw after the critic was cut short. Each has at least one
+- For 36 characters the redraw after the critic was cut short. Each has at least one
   variant the critic would keep, but their second choices are weaker.
 
 **It took six and a half hours, which was too long.** The owner said so. What cost the time,
