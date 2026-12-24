@@ -536,6 +536,73 @@ def cmd_find(args):
         render_sheet([(char, glyphs[char]["activeEdges"]) for char in dict.fromkeys(shown)], args.sheet, cols=args.cols)
 
 
+def pieces(char, table):
+    """The largest named parts of a kanji with their place, {(part, place)}: what needs a settled
+    shape before the kanji can be put together. A part in a new place counts as a new shape."""
+    found = set()
+
+    def walk(node):
+        roles = IDS_ROLES.get(node["op"], "外内")
+        for index, child in enumerate(node["children"]):
+            if not child["char"]:
+                walk(child)
+            elif not is_stroke(child["char"]):
+                found.add((child["char"], roles[min(index, len(roles) - 1)]))
+
+    walk(decompose(char, table))
+    return found
+
+
+def jis_level1():
+    for row in range(16, 48):
+        for cell in range(1, 95):
+            try:
+                yield bytes([row + 160, cell + 160]).decode("euc_jp")
+            except UnicodeDecodeError:
+                pass
+
+
+def cmd_base(args):
+    """Which kanji to settle first: those whose parts the most kanji still to be drawn are built from."""
+    project, items, table = load("project.json"), load("proposals.json")["items"], load_ids()
+    glyphs = {glyph["char"]: glyph for glyph in project["glyphs"] if glyph.get("folder") == "kanji"}
+    done = {char for char, glyph in glyphs.items() if glyph.get("status") == "完成"}
+    ahead = [char for char in jis_level1() if char not in glyphs]
+    parts = {char: pieces(char, table) for char in [*glyphs, *ahead]}
+    uses = {}
+    for char in ahead:
+        for piece in parts[char]:
+            uses[piece] = uses.get(piece, 0) + 1
+    settled = set().union(*(parts[char] for char in done))
+
+    def ready():
+        return sum(parts[char] <= settled for char in ahead)
+
+    def brings(char):
+        return sorted(((uses[piece], "".join(piece)) for piece in parts[char] - settled if piece in uses), reverse=True)
+
+    def total(char):
+        return sum(count for count, _ in brings(char))
+
+    print(f"{ready()} of {len(ahead)} JIS level 1 kanji beyond the project need only settled parts")
+    undecided = sorted((char for char in glyphs if char not in done), key=lambda char: -total(char))
+    print("decide first:")
+    for char in undecided[:args.count]:
+        state = "waiting" if items.get(char, {}).get("status") == "pending" else "being fixed"
+        print(f"  {char} ({state}): " + " ".join(f"{piece} {count}" for count, piece in brings(char)))
+    for char in undecided:
+        settled |= parts[char]
+    print(f"{ready()} once all {len(undecided)} undecided ones are settled; after that draw first:")
+    left = set(ahead)
+    for _ in range(min(args.count, len(left))):
+        # Most later uses per new part, so that a kanji does not bring several new parts at once.
+        best = min(left, key=lambda char: (-total(char) / max(1, len(parts[char] - settled)), len(parts[char]), char))
+        print(f"  {best}: " + " ".join(f"{piece} {count}" for count, piece in brings(best)))
+        left.remove(best)
+        settled |= parts[best]
+    print(f"{ready()} after those")
+
+
 def cmd_study(args):
     project, table = load("project.json"), load_ids()
     index = component_index(project, table)
@@ -964,6 +1031,8 @@ def main():
     find.add_argument("components", nargs="+")
     find.add_argument("--sheet", help="render the finished ones to this PNG")
     find.add_argument("--cols", type=int, default=10)
+    base = add("base", cmd_base, "which kanji to settle first, by how many later ones are built from their parts")
+    base.add_argument("--count", type=int, default=15)
     study = add("study", cmd_study, "break characters into components and list finished glyphs that share them")
     study.add_argument("chars", nargs="+")
     study.add_argument("--limit", type=int, default=12, help="finished glyphs to list per component")

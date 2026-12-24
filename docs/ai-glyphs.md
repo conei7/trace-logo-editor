@@ -783,6 +783,18 @@ as the adoption rate holds: 20 to 30 characters for now, then 50, then 100.
 Characters with too many stacked layers for the grid (愛, 億) are left out of
 batches and done in conversation at the end.
 
+**Bases first.** Decided on 2026-12-25: beyond the elementary kanji the order is not grade
+or dictionary order. Draw the kanji first whose parts the most later kanji are built from,
+have them decided, then build the others from the decided shape. `base` prints that order,
+counted over the rest of JIS level 1. A part in a new place (鳥 on the right instead of
+alone) counts as a new shape. Run it again after each round of decisions, and put the
+waiting characters it names first in front of the queue.
+
+- On 2026-12-25, 505 of 1,939 kanji need only settled parts, 577 once everything that
+  waits or is being fixed is settled. Of the waiting ones 独 matters most (犭 for 19).
+- The next bases are 鮫 (魚 on the left, 20) and 虹 (虫 on the left, 19).
+- The count says nothing about whether a kanji fits the 4x4 grid.
+
 **One kanji per new component.** When a component has no finished glyph yet
 (冓 before 構 and 講 were decided), put only one kanji that contains it in a
 batch, and none while a pending proposal already contains it. The others wait
@@ -934,6 +946,7 @@ python tools/glyph_proposals.py pull                 # project + proposals -> da
 python tools/glyph_proposals.py fetch-ids            # once: kanji decomposition table for study/find
 python tools/glyph_proposals.py study 愛 路 --sheet data/ai/study.png  # components, and finished glyphs that share them
 python tools/glyph_proposals.py find 心 夂             # every kanji with a component, by position and progress
+python tools/glyph_proposals.py base                 # which kanji to settle first, by how many later ones build on them
 python tools/glyph_proposals.py sheet --done -o data/ai/done.png --cols 12
 python tools/glyph_proposals.py ascii 族 方 長          # related glyphs as text grids
 python tools/glyph_proposals.py strokes 族 方 長        # the same glyphs in the stroke shorthand, ready to copy
