@@ -93,6 +93,32 @@ export function applyProposalBatch(current, body, now = new Date().toISOString()
   return { doc: stamp(doc, now), chars };
 }
 
+// Weak proposals and weak variants the agent moves behind the rest, so the owner sees fewer shapes
+// first. Nothing is removed: `later` characters come after the others, and `laterVariants` stay
+// folded until the owner opens them. The indexes of the variants never change.
+export function applyProposalLater(current, body, now = new Date().toISOString()) {
+  if (!body || !Array.isArray(body.items) || body.items.length === 0) throw requestError("Request must include items");
+  const doc = cloneDoc(current);
+  const chars = [];
+  for (const raw of body.items) {
+    const item = raw && typeof raw.char === "string" ? doc.items[raw.char] : null;
+    if (!item) throw requestError("No proposal for this character", 404);
+    // Decided or redrawn since the agent looked: leave that one alone.
+    if (item.status !== "pending" || raw.createdAt !== item.createdAt) continue;
+    const folded = [...new Set(Array.isArray(raw.variants) ? raw.variants : [])];
+    if (folded.some((index) => !Number.isInteger(index) || index < 0 || index >= item.variants.length)) {
+      throw requestError(`${raw.char}: variants must name existing variants`);
+    }
+    if (folded.length >= item.variants.length) throw requestError(`${raw.char}: at least one variant must stay in view`);
+    if (raw.later) item.later = true;
+    else delete item.later;
+    if (folded.length > 0) item.laterVariants = folded.sort((a, b) => a - b);
+    else delete item.laterVariants;
+    chars.push(raw.char);
+  }
+  return { doc: stamp(doc, now), chars };
+}
+
 export function applyProposalDecision(current, body, now = new Date().toISOString()) {
   if (!body || typeof body.char !== "string") throw requestError("Decision must include char");
   if (!PROPOSAL_STATUSES.includes(body.status)) throw requestError("Decision status is not supported");

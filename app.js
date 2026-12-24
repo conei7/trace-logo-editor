@@ -103,6 +103,8 @@ const PROPOSAL_NEW_FILTER_ID = "proposals-new";
 // Variants the reviewer struck out while weeding, kept on this device only:
 // { [char]: { createdAt, indexes: [...] } }. A redrawn proposal starts clean.
 const STRUCK_STORAGE_KEY = "trace-logo-struck-variants";
+// A second tap this soon after a decision was meant for the character that has just left.
+const DECISION_TAP_GAP_MS = 350;
 
 let GRID_COLS = DEFAULT_GRID_COLS;
 let GRID_ROWS = DEFAULT_GRID_ROWS;
@@ -120,6 +122,7 @@ let partNameGlyphChar = null;
 let proposalDecisionQueue = null;
 let proposalDecisionFlushInFlight = false;
 let listRevealedIndex = null;
+let lastDecisionTapAt = -Infinity;
 
 const DEFAULT_TRANSFORM = {
   scale: 0.86,
@@ -675,9 +678,9 @@ function bindEvents() {
     state.proposalVariant = Number(button.dataset.proposalVariant);
     renderAll();
   });
-  els.proposalAdoptDone.addEventListener("click", () => decideProposal("adopted", true));
-  els.proposalAdopt.addEventListener("click", () => decideProposal("adopted", false));
-  els.proposalReject.addEventListener("click", () => decideProposal("rejected", false));
+  els.proposalAdoptDone.addEventListener("click", () => tapDecision("adopted", true));
+  els.proposalAdopt.addEventListener("click", () => tapDecision("adopted", false));
+  els.proposalReject.addEventListener("click", () => tapDecision("rejected", false));
   els.proposalUndo.addEventListener("click", undoLastDecision);
   els.aiRequestSend.addEventListener("click", sendAiRequest);
   els.aiRequestNote.addEventListener("keydown", (event) => {
@@ -1242,18 +1245,19 @@ function renderFolderTabs() {
     button.textContent = `${filter.label} ${counts[filter.id] || 0}`;
     fragment.append(button);
   }
-  const pendingCount = reviewQueueIndexes().length;
+  const queue = reviewQueueIndexes();
+  const pendingCount = queue.length;
   if (pendingCount > 0 || state.proposalFilter) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `folder-tab${state.proposalFilter && !state.proposalBatch ? " is-active" : ""}`;
     button.dataset.folder = PROPOSAL_FILTER_ID;
-    button.textContent = `AI案 ${pendingCount}`;
+    button.textContent = reviewCountText("AI案", queue);
     fragment.append(button);
   }
   // 新着: only the batch that arrived last, so a fresh batch can be reviewed without picking it out.
   const newest = newestProposalBatch();
-  const newCount = newest ? reviewQueueIndexes(newest).length : 0;
+  const newCount = newest ? reviewQueueIndexes(newest).filter((index) => !isLaterGlyph(index)).length : 0;
   if (newCount > 0 && newCount < pendingCount) {
     const button = document.createElement("button");
     button.type = "button";
@@ -3818,13 +3822,33 @@ function reviewQueueIndexes(batch = null) {
     const item = pendingProposalFor(glyph.char) || adoptedUnfinishedProposalFor(glyph);
     if (item && (!batch || item.batch === batch)) indexes.push(index);
   });
-  return indexes;
+  // Characters the agent put behind the rest come last, in the same order among themselves.
+  return [...indexes.filter((index) => !isLaterGlyph(index)), ...indexes.filter(isLaterGlyph)];
+}
+
+function isLaterGlyph(index) {
+  return Boolean(pendingProposalFor(state.glyphs[index].char)?.later);
+}
+
+// What the chips and tabs count: the characters to look at first, then the ones put behind them.
+function reviewCountText(label, indexes) {
+  const later = indexes.filter(isLaterGlyph).length;
+  if (later > 0 && later === indexes.length) return `後回し ${later}`;
+  return `${label} ${reviewFirst(indexes).length}`;
+}
+
+// The characters to go through now. A glyph still being fixed by hand does not hold back the ones
+// put behind: once nothing else is undecided, they join in.
+function reviewFirst(indexes) {
+  const first = indexes.filter((index) => !isLaterGlyph(index));
+  return first.some((index) => pendingProposalFor(state.glyphs[index].char)) ? first : indexes;
 }
 
 // The batch of the proposal that arrived last among those still waiting for review.
 function newestProposalBatch() {
   let newest = null;
   for (const index of reviewQueueIndexes()) {
+    if (isLaterGlyph(index)) continue;
     const glyph = state.glyphs[index];
     const item = pendingProposalFor(glyph.char) || adoptedUnfinishedProposalFor(glyph);
     if (item?.batch && (!newest || String(item.createdAt || "") > String(newest.createdAt || ""))) newest = item;
@@ -3842,8 +3866,10 @@ function loadStruck() {
 
 function struckVariants(item) {
   const entry = loadStruck()[item.char];
-  if (!entry || entry.createdAt !== item.createdAt || !Array.isArray(entry.indexes)) return new Set();
-  return new Set(entry.indexes.filter((index) => index >= 0 && index < item.variants.length));
+  const own = entry && entry.createdAt === item.createdAt && Array.isArray(entry.indexes);
+  // Until the reviewer strikes or opens something here, the agent's weak variants are folded away.
+  const indexes = own ? entry.indexes : Array.isArray(item.laterVariants) ? item.laterVariants : [];
+  return new Set(indexes.filter((index) => index >= 0 && index < item.variants.length));
 }
 
 function setStruckVariants(item, indexes) {
@@ -3852,7 +3878,8 @@ function setStruckVariants(item, indexes) {
   for (const char of Object.keys(all)) {
     if (!pendingProposalFor(char)) delete all[char];
   }
-  if (indexes.length) all[item.char] = { createdAt: item.createdAt, indexes: [...indexes] };
+  // An empty list is kept when it means "show the variants the agent folded".
+  if (indexes.length || item.laterVariants?.length) all[item.char] = { createdAt: item.createdAt, indexes: [...indexes] };
   else delete all[item.char];
   try {
     localStorage.setItem(STRUCK_STORAGE_KEY, JSON.stringify(all));
@@ -3943,14 +3970,15 @@ async function sendAiRequest() {
 function renderProposalPanel() {
   renderAiRequest();
   renderDecisionUndo();
-  const pendingCount = reviewQueueIndexes().length;
+  const queue = reviewQueueIndexes();
+  const pendingCount = queue.length;
   els.proposalJump.hidden = pendingCount === 0 && !state.proposalFilter;
-  els.proposalJump.textContent = `AI案 ${pendingCount}`;
+  els.proposalJump.textContent = reviewCountText("AI案", queue);
   const allActive = state.proposalFilter && !state.proposalBatch;
   els.proposalJump.classList.toggle("is-active", allActive);
   els.proposalJump.setAttribute("aria-pressed", allActive ? "true" : "false");
   const newest = newestProposalBatch();
-  const newCount = newest ? reviewQueueIndexes(newest).length : 0;
+  const newCount = newest ? reviewQueueIndexes(newest).filter((index) => !isLaterGlyph(index)).length : 0;
   const newActive = Boolean(state.proposalFilter && state.proposalBatch);
   els.proposalNewJump.hidden = !(newCount > 0 && newCount < pendingCount);
   els.proposalNewJump.textContent = `新着 ${newCount}`;
@@ -3992,7 +4020,7 @@ function renderProposalPanel() {
 
   const selected = selectedProposalIndex(item);
   const replacing = glyph.activeEdges.size > 0;
-  els.proposalNote.textContent = `案${selected + 1}を選択中（全${item.variants.length}案）`;
+  els.proposalNote.textContent = `${item.later ? "後回しの字・" : ""}案${selected + 1}を選択中（全${item.variants.length}案）`;
   els.proposalReason.textContent = [item.variants[selected].note, item.note].filter(Boolean).join(" / ");
   els.proposalReason.hidden = !els.proposalReason.textContent;
   els.proposalNext.disabled = pendingCount <= 1;
@@ -4003,7 +4031,8 @@ function renderProposalPanel() {
   const struck = struckVariants(item);
   els.proposalStrike.disabled = item.variants.length - struck.size <= 1;
   els.proposalUnstrike.hidden = struck.size === 0;
-  els.proposalUnstrike.textContent = `消した案を戻す（${struck.size}）`;
+  const folded = struck.size === (item.laterVariants || []).length && [...struck].every((index) => item.laterVariants.includes(index));
+  els.proposalUnstrike.textContent = `${folded ? "ほかの案も見る" : "消した案を戻す"}（${struck.size}）`;
   els.proposalVariants.classList.toggle("is-many", item.variants.length - struck.size > 5);
   els.proposalVariants.replaceChildren(realGlyphTile(glyph.char), ...item.variants.flatMap((variant, index) => {
     if (struck.has(index)) return [];
@@ -4082,9 +4111,9 @@ function showProposalQueue(batch = null) {
 }
 
 function goToNextProposal() {
-  // When the 新着 batch is used up, carry on through the rest of the queue.
-  if (!state.proposalFilter || reviewQueueIndexes(state.proposalBatch).length === 0) state.proposalBatch = null;
-  const pending = reviewQueueIndexes(state.proposalBatch);
+  // When the 新着 batch is used up, or only its weak ones are left, carry on through the rest.
+  if (!state.proposalFilter || reviewQueueIndexes(state.proposalBatch).every(isLaterGlyph)) state.proposalBatch = null;
+  const pending = reviewFirst(reviewQueueIndexes(state.proposalBatch)).sort((a, b) => a - b);
   if (pending.length === 0) {
     state.proposalFilter = false;
     syncAllControls();
@@ -4093,6 +4122,14 @@ function goToNextProposal() {
   }
   const next = pending.find((index) => index > state.current);
   focusGlyph(next === undefined ? pending[0] : next);
+}
+
+// The buttons stay in one place while the characters change under them, so a double tap would
+// also decide the next character, which nobody has seen yet.
+function tapDecision(status, markDone, now = performance.now()) {
+  if (now - lastDecisionTapAt < DECISION_TAP_GAP_MS) return;
+  lastDecisionTapAt = now;
+  decideProposal(status, markDone);
 }
 
 function decideProposal(status, markDone) {

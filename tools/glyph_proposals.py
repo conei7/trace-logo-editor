@@ -581,6 +581,64 @@ def unjoined_bands(edges):
             and any(bottom <= band for _, bottom in spans) and any(top >= band + 1 for top, _ in spans)]
 
 
+def rejected_shapes(verdicts):
+    """char -> [(edges, reason)] of characters turned down as a whole, with or without a reason,
+    and of adopted variants given up on. A variant that merely lost to another one is not here."""
+    shapes = {}
+    for entry in verdicts:
+        if entry["verdict"] == "rejected" and entry.get("reason") != "選ばれず" and "strokes" in entry:
+            shapes.setdefault(entry["char"], []).append((frozenset(stroke_edges(entry["strokes"])), entry.get("reason") or ""))
+    return shapes
+
+
+def rejection_streaks(targets, verdicts, project, table):
+    """Shapes to stay away from, learned from rejections alone: (target, component, path, rejected
+    chars, decided, edges). `edges` are lines most of the rejected shapes share at that place and
+    the finished glyphs with the same component there mostly lack."""
+    shapes = rejected_shapes(verdicts)
+    decided = {entry["char"] for entry in verdicts}
+    finished = {glyph["char"]: set(glyph["activeEdges"]) for glyph in project["glyphs"]
+                if glyph.get("folder") == "kanji" and glyph.get("status") == "完成"}
+    places = {}
+    for char in decided | set(finished):
+        for place in set(components(decompose(char, table))):
+            places.setdefault(place, set()).add(char)
+    found = []
+    for target in targets:
+        for component, path in dict.fromkeys(components(decompose(target, table))):
+            chars = places.get((component, path), set()) - {target}
+            bad = sorted(chars & set(shapes))
+            if is_stroke(component) or len(bad) < 2:
+                continue
+            good = [finished[char] for char in chars if char in finished]
+            shared = []
+            for edge in sorted({edge for char in bad for edges, _ in shapes[char] for edge in edges}):
+                in_bad = sum(sum(edge in edges for edges, _ in shapes[char]) / len(shapes[char]) for char in bad) / len(bad)
+                in_good = sum(edge in edges for edges in good) / len(good) if good else 0
+                if in_bad >= 0.6 and in_good <= 0.25:
+                    shared.append(edge)
+            found.append((target, component, path, bad, len(chars & decided), shared))
+    return found
+
+
+def print_rejections(targets, project):
+    verdicts = json.loads((ROOT / "docs" / "ai-glyph-verdicts.json").read_text(encoding="utf-8"))["verdicts"]
+    shapes = rejected_shapes(verdicts)
+    for target in targets:
+        for edges, reason in shapes.get(target, []):
+            print(f"rejected before: {target}: {edges_to_strokes(edges)}{f'  ({reason})' if reason else ''}")
+    if not IDS_FILE.exists():
+        return
+    for target, component, path, bad, decided, edges in rejection_streaks(targets, verdicts, project, load_ids()):
+        print(f"rejected streak: {target}: {component} [{path}] turned down in {''.join(bad)} ({len(bad)} of {decided} decided)"
+              + (f"; avoid the lines they share: {edges_to_strokes(edges)}" if edges else ""))
+
+
+def cmd_avoid(args):
+    """What the rejections say about these characters, even when no reason was typed."""
+    print_rejections(list("".join(args.chars)), load("project.json"))
+
+
 def cmd_check(args):
     payload, warnings = expand_batch(json.loads(Path(args.batch).read_text(encoding="utf-8")), load("project.json"))
     for warning in warnings:
@@ -591,6 +649,16 @@ def cmd_check(args):
                 # The owner asked why 典 had a gap between 曲 and its base: stacked parts touch.
                 print(f"note: {item['char']}{index + 1}: nothing crosses from row {band} to row {band + 1}; "
                       "parts stacked in one character usually touch (典, 梨)")
+    verdicts = json.loads((ROOT / "docs" / "ai-glyph-verdicts.json").read_text(encoding="utf-8"))["verdicts"]
+    shapes = rejected_shapes(verdicts)
+    for item in payload["items"]:
+        for index, variant in enumerate(item["variants"]):
+            now = set(variant["activeEdges"])
+            for edges, _ in shapes.get(item["char"], []):
+                if len(now ^ edges) <= 3:
+                    print(f"warning: {item['char']}{index + 1}: only {len(now ^ edges)} lines away from a shape that was rejected; draw it another way")
+                    break
+    print_rejections([item["char"] for item in payload["items"]], load("project.json"))
     print_ascii(batch_view_items(payload))
     if args.sheet:
         render_sheet(batch_view_items(payload, with_reference=True), args.sheet, cols=args.cols,
@@ -672,6 +740,9 @@ def cmd_harvest(args):
                 # Adopted for a hand fix, then given up on with やめて却下.
                 entry["verdict"] = "rejected"
                 entry["reason"] = "採用して直そうとしたが直せず却下" + (f"：{item['comment']}" if item.get("comment") else "")
+            elif index in item.get("laterVariants", []) and item.get("chosen") != index:
+                # Folded away as weak, so the owner may never have looked at it: teaches nothing.
+                entry["verdict"], entry["reason"] = "unseen", "折りたたまれていた案"
             elif item["status"] == "rejected":
                 entry["verdict"], entry["reason"] = "rejected", item.get("comment") or "全部だめ"
             elif item.get("chosen") == index:
@@ -738,6 +809,34 @@ def cmd_push(args):
     print(f"sent {len(result.get('chars', []))} proposals to {args.url}: {''.join(result.get('chars', []))}")
     if redrawn:
         print(f"redrew {len(redrawn)} that were still waiting: {''.join(redrawn)}")
+
+
+def cmd_later(args):
+    """Moves weak proposals behind the rest from a plan {"later": "賛率", "fold": {"殺": [2, 3]}}
+    (variant numbers as the app shows them). Only prints the plan unless --send is given."""
+    plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
+    doc = request(f"{args.url}/api/proposals")
+    pending = {char: item for char, item in doc["items"].items() if item["status"] == "pending"}
+    fold = {char: [number - 1 for number in numbers] for char, numbers in plan.get("fold", {}).items()}
+    later = list(plan.get("later", ""))
+    gone = [char for char in dict.fromkeys([*later, *fold]) if char not in pending]
+    if gone:
+        print("decided meanwhile, left alone:", "".join(gone))
+    items = [{"char": char, "createdAt": item["createdAt"], "later": char in later, "variants": fold.get(char, [])}
+             for char, item in pending.items() if char in later or char in fold or item.get("later") or item.get("laterVariants")]
+    behind = [item["char"] for item in items if item["later"]]
+    front = [char for char in pending if char not in behind]
+    seen = sum(len(pending[char]["variants"]) - len(fold.get(char, [])) for char in front)
+    print(f"first: {len(front)} characters, {seen} variants (now {len(pending)} and {sum(len(i['variants']) for i in pending.values())})")
+    print(f"behind: {len(behind)} characters {''.join(behind)}; {sum(len(v) for c, v in fold.items() if c in pending)} variants folded")
+    if not args.send:
+        print("nothing sent; add --send after the owner's go-ahead")
+        return
+    backup = WORK / f"proposals-before-later-{doc['revision']}.json"
+    backup.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    print(f"backup: {backup}")
+    result = request(f"{args.url}/api/proposals/later", {"items": items})
+    print(f"sent {len(result['chars'])}: {''.join(result['chars'])}")
 
 
 def review_left(url, doc=None):
@@ -893,6 +992,13 @@ def main():
     push.add_argument("batch")
     push.add_argument("--replace", action="store_true", help="also send characters that already have edges")
     push.add_argument("--url", default=DEFAULT_URL)
+
+    avoid = add("avoid", cmd_avoid, "shapes and shared lines that were rejected, for these characters and their components")
+    avoid.add_argument("chars", nargs="+")
+    later = add("later", cmd_later, "put weak proposals and variants behind the rest (prints only, unless --send)")
+    later.add_argument("plan")
+    later.add_argument("--send", action="store_true", help="write it to the server, after a local backup")
+    later.add_argument("--url", default=DEFAULT_URL)
 
     wait = add("wait", cmd_wait, "wait until the owner has reviewed every proposal or asked for more, then exit")
     wait.add_argument("--every", type=int, default=60, help="seconds between checks")

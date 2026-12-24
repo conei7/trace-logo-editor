@@ -795,6 +795,25 @@ batch, and none while a pending proposal already contains it. The others wait
 until that one is decided and then copy its form. Drawing them side by side
 gives forms that drift apart and doubles the review for nothing.
 
+## Quick rejections
+
+Decided on 2026-12-24: the owner rejects at once whatever looks doubtful, without
+giving a reason. So a bare rejection is a full verdict, and working out why is the
+agent's job.
+
+- After `harvest`, run `avoid` on the characters to be drawn next. It prints the shapes
+  rejected before, and every component turned down in two or more characters at the same
+  place, with the lines those shapes share and finished glyphs mostly lack.
+- `check` prints the same for its batch and warns when a variant is three lines or fewer
+  away from a rejected shape. Such a variant is not sent; change the layout instead.
+- The shared lines are a hint from few cases. Look at the shapes before trusting them.
+- Weak work goes behind the rest instead of taking the owner's time: `later <plan>` prints
+  what would move, and `--send` writes it after a backup. Show the owner the plan first.
+  Characters that share an undecided component wait there too (識 織 for 職, 像 for 象,
+  複 for 復, 態 for 能). A redraw brings a character back to the front.
+- Variants folded by `later` are harvested as `unseen` when they were not chosen: the
+  owner may never have opened them, so they say nothing about the shape.
+
 ## What the owner rejects outright
 
 From the first conversational round. These outrank the house style below.
