@@ -97,34 +97,12 @@ chosen 66 times in 98. Denser or lighter variants were not preferred. A shape
 that several models drew alike was chosen 7 times in 20, about chance, so do
 not rank it higher for that.
 
-**Pending characters that wait for each other.** These pairs share a component
-that is not decided yet, against "One kanji per new component": 識 織 職, 像 象,
-復 複, 能 態, 独 犯 (their 犭 differ). Once one is decided, redraw the others
-from it.
-
-### Pending characters off the house style
-
-Checked on 2026-12-22 against the 65 pending characters. A blind reader read
-the first variant of all 65, so these are matters of style, not legibility.
-The redraws are not in the queue; they wait for the go-ahead.
-
-| Char | What is off | Redraw |
-| --- | --- | --- |
-| 賃 | 貝 is a two-row box with legs leaving its middle; no finished glyph has that | `21-41; 12-42; 13-33; 04-14; 34-44; 01-02; 31-33; 12-13; 12-23; 22-33; 10-01; 40-31` |
-| 費 | V in the one-row 貝 | `00-40; 01-41; 02-42; 13-33; 04-14; 34-44; 10-13; 30-33; 40-41; 01-02; 12-23; 22-33; 12-03`<br>`00-40; 01-41; 02-42; 13-33; 04-14; 34-44; 10-13; 30-33; 40-41; 01-02; 12-23; 22-33` |
-| 豊 | 1 and 2 lack the verticals of 曲, 3 leaves the 口 of 豆 open | `01-41; 02-42; 13-33; 04-44; 10-13; 30-33; 01-02; 41-42; 13-24; 33-24` |
-| 損 | V in 貝, or 貝 empty | `20-40; 01-41; 22-42; 03-13; 23-43; 04-14; 10-14; 20-21; 40-41; 22-23; 42-43; 22-44; 32-43; 22-13; 33-24` |
-| 態 | 月 in 能 has no inner bar and 厶 is a triangle, unlike 熊 | `01-21; 31-41; 02-22; 33-43; 34-44; 20-23; 30-31; 01-03; 32-33; 23-34; 10-01; 40-31; 42-33; 13-04`<br>`01-21; 31-41; 02-22; 32-42; 23-33; 24-34; 20-22; 30-32; 01-02; 03-04; 43-44; 13-24; 10-01; 40-31; 41-32` |
-| 貿 | the top differs from the finished 留 | `20-40; 02-42; 13-33; 04-14; 34-44; 30-31; 40-42; 01-02; 12-13; 32-33; 11-33; 12-23; 10-01; 31-22` |
-| 質 | V in the one-row 貝 | `00-10; 30-40; 01-11; 31-41; 12-32; 13-33; 04-14; 34-44; 00-02; 30-33; 11-13; 41-42; 12-23; 22-33`<br>`01-11; 31-41; 12-32; 13-33; 04-14; 34-44; 01-02; 11-13; 31-33; 41-42; 12-23; 22-33; 10-01; 40-31` |
-| 勢 | 坴 lacks its right leg `11-22`, which the owner added in 熱 | `00-20; 01-41; 02-22; 03-43; 34-44; 10-12; 30-31; 41-42; 22-23; 43-44; 11-22; 21-32; 11-02; 31-22; 23-14` |
-| 備 | narrow 艹 drawn with two verticals | `20-40; 11-41; 22-42; 23-43; 34-44; 01-04; 11-14; 22-24; 32-34; 42-44; 20-31; 30-41; 10-01` |
-| 暴 | leaves out either the 八 of 共 or the dots of 水 | `10-30; 01-41; 02-42; 14-24; 10-12; 30-32; 22-24; 32-43; 33-44; 12-03; 13-04` |
-| 殺 | 㐅 is one cell wide and sits left of the stem of 木; in 希 the owner made it a big X | `30-40; 02-22; 32-42; 30-31; 40-41; 12-14; 00-22; 12-23; 33-44; 20-02; 12-03; 42-24` |
-
-A blind reader read 10 of the first 11 redraws. The miss was the first 費,
-read as 賀 with low confidence; the second 費 was added afterwards and has not
-been read blind.
+**Pending characters that wait for each other.** The queue holds groups that share
+a component no finished glyph has, against "One kanji per new component": 職 識 織,
+復 複 腹, 能 態, 象 像, 独 犯, 垂 郵, 敵 適, 層 増, 片 版, 蔵 臓, 脈 派. In the round of
+2026-12-24 the same hands drew each group, so the component has one form in all of
+it, and only one of the group waits in front; the others are marked `later`. Once
+the first is decided, redraw the others from it before they come up.
 
 ## Decisions so far
 
@@ -929,8 +907,16 @@ is worth was measured against the hand-made glyphs and the owner's verdicts in
    | judge at a glance, small | 10 | 19 |
 
    The first four had studied sheets of other past decisions with the answers;
-   `python tools/glyph_kit.py taste --out DIR` makes them. Use the first three.
-   Adding the last two to them made the ranking worse.
+   `python tools/glyph_kit.py taste --out DIR` makes them. Adding the last two to
+   the first three made the ranking worse. Judges agree with each other far more
+   than with the owner: three of them put the same draft first for 8 of 8
+   characters, so two are enough. Let one count corrections and the other go
+   through the real character stroke by stroke and report only facts: is it
+   there, which way does it lean, what does it touch.
+   After the judges, a critic who has seen neither the drawing nor the ranking,
+   and gets the drafts shuffled, still finds what they pass over: above all a
+   line that turns one part into another (士 for the 土 of 陛, and 里 for the 早 of
+   障, which two readers then took for 陸).
 5. **Queue three or four.** Put the survivors in the review queue, best first.
    The owner weeds in the app: adopt and finish, adopt and fix by hand, or
    reject all with a remark. Showing a single pick and asking yes or no was
@@ -976,8 +962,10 @@ blind reading when it would hold things up, and come back to the unsure ones
 when the owner's fixes and rejections say what was wrong. Drawing can be
 split among subagents; push each one's file as it arrives.
 
-**On hold since 2026-12-22:** the owner decided to bring the queue (65) down
-before anything new is drawn. Topping the queue up, as described next, resumes after that.
+**Nothing is left to draw for the first time.** Since 2026-12-24 every elementary
+kanji is finished, being fixed by the owner by hand (19) or waiting with drafts (112).
+What remains of the steps below is redrawing: after decisions, take the characters
+that wait behind a decided one, and the rejected ones.
 
 **Keep about 100 waiting, and redraw them as the lessons arrive.** The owner
 reviews on the train and rarely gets through more than 100 in one sitting, so
@@ -1027,6 +1015,30 @@ half). The decomposition table is CJKVI-IDS (based on CHISE, GPL); it stays in
 After the review, the next `pull` prints the feedback: rejected proposals with
 the reviewer's comment, and adopted proposals whose edges the reviewer changed
 afterwards (`-removed +added`). Read it before the next batch and adjust.
+
+## The round of 2026-12-24
+
+Opus 5.6 redrew the 65 waiting characters and drew the 47 untouched ones. 30 groups of
+two to four kanji that share a part; two designers per group, two or three judges, a
+finisher, then blind readers and a fresh critic. All agents ran at the highest effort.
+
+- Blind readers read 641 of 668 new shapes right (96%), and 128 of 138 finished kanji mixed
+  in between them (93%).
+- 330 new variants went into the queue. 94 characters wait in front with 192 variants in
+  view; 18 wait behind. Nothing that waited before was dropped.
+- For 44 characters the redraw after the critic was cut short. Each has at least one
+  variant the critic would keep, but their second choices are weaker.
+
+**It took six and a half hours, which was too long.** The owner said so. What cost the time,
+so that it is not repeated:
+
+- Finished work was held back. The first 8 characters were done after two hours and 37 more
+  after four, and all of them waited for the last group. This breaks "Stream, do not batch"
+  above: push each group when its finisher is done, and check it while it is in the queue.
+- 14 redraws waited for one slow critic, 64 minutes. Let every group go on by itself.
+- Polishing second choices is not worth an hour. One good variant and one alternative are
+  enough; the owner's rejection says more than another critic.
+- Highest effort made single agents run up to 100 minutes for four characters.
 
 ## Grid and batch format
 
