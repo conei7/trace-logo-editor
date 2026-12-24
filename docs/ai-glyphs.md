@@ -73,6 +73,22 @@ most likely reason for a fix.
 - **灬** as four slants, `13-04; 13-24; 23-34; 33-44`, is only the most common
   form (8). Copy the finished glyph with the same part above it.
 
+**What separates the chosen draft from the ones beside it**, as worked out by
+the three judges that did best (see "Review your own work", 4), strongest first:
+
+- Of two drafts that differ by one line which the real character has, the one
+  with the line wins (険 検 妻 延 綿), unless the line only makes a black knot or
+  fuses two parts (権 磁 輸).
+- Strokes keep their real direction: a top ノ is a slash, not a bar, a corner or
+  a vertical (后 留 延 純 従); a dot leans the way it really leans (博 誤).
+- し 乚 己 㔾 and 戈 turn up at the right edge; 子 寸 力 have their hook (危 包 我 好).
+- What pokes through or overhangs keeps doing so (耕 材 寄 我), and what is open
+  stays open (収 就).
+- The dot of 戈 and 尤 is a short upright at the top right, and the ノ one long
+  slash instead of a tiny x (我 就).
+- Boxes stand clear of the bar above and of the neighbour even if they shrink for
+  it (就 看 留 功 演), while bars at the same height join into one line (材 検 構 降).
+
 **How many variants.** Share adopted without a fix: 43% with one variant, 62%
 with two, 71% with three or four, 71% with five to eight. The median decision
 took 10 seconds with two to four variants and 28 with five to eight (64 when
@@ -899,6 +915,22 @@ is worth was measured against the hand-made glyphs and the owner's verdicts in
    then the redrawn 臣 gained a bar that does not exist, from miscounting the
    enlarged image; the owner caught it. Count bars against the `MORE` check,
    not by eye alone.
+   How a judge is told to look decides whether it is worth asking. On 2026-12-24
+   six judges ranked the drafts of 37 characters the owner had decided, without
+   knowing the outcome; picking at random gets 8.7 right:
+
+   | Told to | Owner's choice first | in the first two |
+   | --- | --- | --- |
+   | list the corrections each draft needs, fewest wins | 19 | 26 |
+   | run a tournament, two drafts at a time, from both ends | 18 | 30 |
+   | derive explicit rules from past decisions, then apply them | 18 | 26 |
+   | look for what the chosen drafts have in common | 15 | 21 |
+   | compare with the real character only | 12 | 22 |
+   | judge at a glance, small | 10 | 19 |
+
+   The first four had studied sheets of other past decisions with the answers;
+   `python tools/glyph_kit.py taste --out DIR` makes them. Use the first three.
+   Adding the last two to them made the ranking worse.
 5. **Queue three or four.** Put the survivors in the review queue, best first.
    The owner weeds in the app: adopt and finish, adopt and fix by hand, or
    reject all with a remark. Showing a single pick and asking yes or no was
