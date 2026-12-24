@@ -1005,7 +1005,9 @@ Nothing comes out right in one go anyway; the fixes teach as they arrive.
 **Stop at the elementary kanji.** The owner will review the whole set once
 all 1026 elementary kanji are drawn and decided, before anything beyond them
 (常用, 人名用, the rest of JIS level 1). When no undrawn elementary kanji are
-left, keep up the redraws and retries and draw nothing new.
+left, keep up the redraws and retries and draw nothing new. Confirmed on 2026-12-25: first
+the 112 waiting ones are decided, then comes the review. The agent goes through all 1026
+and names only the doubtful ones with a reason; the owner decides which to change.
 
 **Do not ask the owner anything in the conversation.** The point of the loop
 is that the owner works only in the app; a question in the chat stalls it.
