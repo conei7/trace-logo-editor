@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { applyProposalBatch, applyProposalDecision, applyProposalRequest, emptyProposalDoc, isValidEdgeId, normalizeProposalDoc } from "../proposals.mjs";
+import { applyProposalBatch, applyProposalDecision, applyProposalLater, applyProposalRequest, emptyProposalDoc, isValidEdgeId, normalizeProposalDoc } from "../proposals.mjs";
 
 const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 function contextFor(names, globals) {
@@ -148,6 +148,62 @@ test("the glyph being edited stays in the list when the filter would hide it", (
   assert.equal(ctx.withCurrentGlyph([], 1).map(({ index }) => index).join(), "1");
 });
 
+test("weak proposals go behind the rest without losing or renumbering anything", () => {
+  const three = [variant("h-0-0"), variant("v-0-0"), variant("h-0-1")];
+  let doc = applyProposalBatch(emptyProposalDoc(), batch([
+    { char: "賛", variants: three }, { char: "師", variants: three }, { char: "殺", variants: three }, { char: "幼", variants: three }
+  ]), "T1").doc;
+  doc = applyProposalDecision(doc, { char: "幼", status: "rejected", createdAt: "T1" }, "T2");
+  const later = (...items) => applyProposalLater(doc, { items }, "T3");
+  assert.throws(() => later({ char: "殺", createdAt: "T1", variants: [0, 1, 2] }), (error) => error.status === 400);
+  assert.throws(() => later({ char: "殺", createdAt: "T1", variants: [3] }), (error) => error.status === 400);
+  const result = later(
+    { char: "賛", createdAt: "T1", later: true }, { char: "殺", createdAt: "T1", variants: [2, 0] },
+    { char: "幼", createdAt: "T1", later: true }, { char: "師", createdAt: "T0", later: true });
+  assert.deepEqual(result.chars, ["賛", "殺"], "decided and redrawn proposals are left alone");
+  assert.equal(result.doc.items["賛"].later, true);
+  assert.deepEqual([result.doc.items["殺"].laterVariants, result.doc.items["殺"].variants.length], [[0, 2], 3]);
+  assert.equal(applyProposalDecision(result.doc, { char: "殺", status: "adopted", variant: 2, createdAt: "T1" }).items["殺"].chosen, 2);
+  assert.equal(applyProposalBatch(result.doc, batch([{ char: "賛", variants: three }]), "T4").doc.items["賛"].later, undefined, "a redraw comes back to the front");
+
+  const visited = [];
+  const stored = new Map();
+  const glyphs = ["賛", "師", "殺"].map((char) => ({ char, status: "未完成", activeEdges: new Set() }));
+  const ctx = contextFor(["pendingProposalFor", "adoptedUnfinishedProposalFor", "reviewQueueIndexes", "isLaterGlyph", "reviewCountText", "reviewFirst", "goToNextProposal", "loadStruck", "struckVariants", "setStruckVariants"], {
+    GRID_COLS: 4, GRID_ROWS: 4, STRUCK_STORAGE_KEY: "struck",
+    localStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
+    syncAllControls() {}, renderAll() {},
+    state: { glyphs, current: 2, proposalFilter: true, proposalBatch: null, proposals: new Map(Object.entries(result.doc.items)) }
+  });
+  ctx.focusGlyph = (index) => { ctx.state.current = index; visited.push(glyphs[index].char); };
+  assert.equal(ctx.reviewCountText("AI案", ctx.reviewQueueIndexes()), "AI案 2");
+  ctx.goToNextProposal();
+  ctx.goToNextProposal();
+  ctx.state.proposals.get("師").status = ctx.state.proposals.get("殺").status = "rejected";
+  assert.equal(ctx.reviewCountText("AI案", ctx.reviewQueueIndexes()), "後回し 1");
+  ctx.goToNextProposal();
+  assert.deepEqual(visited, ["師", "殺", "賛"], "the weak one comes only after the others");
+  ctx.state.proposals.get("師").status = "adopted";
+  ctx.state.current = 1;
+  ctx.goToNextProposal();
+  assert.equal(visited.at(-1), "賛", "a glyph still being fixed does not hold back the weak ones");
+
+  const item = { ...result.doc.items["殺"], status: "pending" };
+  ctx.state.proposals.set("殺", item);
+  assert.deepEqual([...ctx.struckVariants(item)], [0, 2]);
+  ctx.setStruckVariants(item, []);
+  assert.equal(ctx.struckVariants(item).size, 0, "opened once, the folded variants stay open");
+});
+
+test("a double tap decides one character only", () => {
+  const decided = [];
+  const ctx = contextFor(["tapDecision"], { DECISION_TAP_GAP_MS: 350, lastDecisionTapAt: -Infinity, decideProposal: (status) => decided.push(status) });
+  ctx.tapDecision("rejected", false, 1000);
+  ctx.tapDecision("rejected", false, 1120);
+  ctx.tapDecision("adopted", true, 1500);
+  assert.deepEqual(decided, ["rejected", "adopted"]);
+});
+
 test("a request from the app waits until the next batch arrives", () => {
   let doc = applyProposalRequest(emptyProposalDoc(), { note: "  次は50字で  " }, "T1");
   assert.deepEqual(doc.request, { requestedAt: "T1", note: "次は50字で", handledAt: null });
@@ -163,7 +219,7 @@ test("a request from the app waits until the next batch arrives", () => {
 });
 
 test("the review queue lists pending proposals for the current grid only", () => {
-  const ctx = contextFor(["pendingProposalFor", "adoptedUnfinishedProposalFor", "reviewQueueIndexes", "getVisibleGlyphs", "applyProposalDecisionLocally"], {
+  const ctx = contextFor(["pendingProposalFor", "adoptedUnfinishedProposalFor", "reviewQueueIndexes", "isLaterGlyph", "getVisibleGlyphs", "applyProposalDecisionLocally"], {
     GRID_COLS: 4, GRID_ROWS: 4,
     splitGraphemes: (text) => [...text],
     matchesFolderFilter: () => true, matchesKanjiGrade: () => true,
@@ -417,13 +473,13 @@ test("the review row shows the real character beside every variant and says why 
   const body = element("body");
   const glyph = { char: "処", status: "未完成", activeEdges: new Set() };
   const item = { char: "処", status: "pending", createdAt: "T1", batch: "t", note: "全体の話", variants: Array.from({ length: 6 }, (_, i) => ({ ...variant(`h-0-${i % 5}`), note: `理由${i + 1}` })) };
-  const ctx = contextFor(["realGlyphTile", "selectedProposalIndex", "renderProposalPanel"], {
+  const ctx = contextFor(["realGlyphTile", "selectedProposalIndex", "isLaterGlyph", "reviewCountText", "reviewFirst", "renderProposalPanel"], {
     els, document: { body, createElement: element },
     renderAiRequest() {}, renderDecisionUndo() {}, reviewQueueIndexes: () => [0], newestProposalBatch: () => "t",
     currentGlyph: () => glyph, pendingProposalFor: () => item, adoptedUnfinishedProposalFor: () => null,
     struckVariants: () => new Set(), clamp: (value, min, max) => Math.min(max, Math.max(min, value)),
     proposalPreviewGlyph: () => ({}), buildSvg: () => "<svg/>",
-    state: { proposalFilter: true, proposalBatch: null, proposalChar: "処", proposalCreatedAt: "T1", proposalVariant: 1, reference: { font: "serif" } }
+    state: { proposalFilter: true, proposalBatch: null, proposalChar: "処", proposalCreatedAt: "T1", proposalVariant: 1, reference: { font: "serif" }, glyphs: [glyph] }
   });
   ctx.renderProposalPanel();
   const tiles = els.proposalVariants.children;

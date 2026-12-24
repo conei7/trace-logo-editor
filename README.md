@@ -68,10 +68,16 @@ the proposal. While a glyph is being fixed, the panel shows its current shape at
 font's real weight (`いまの形`) next to the adopted AI shape.
 
 While choosing, the real character stands next to every variant at the same size. On a
-phone the variants, the buttons and the note fit one screen, with the canvas below them;
+phone the variants and the note come first, with the canvas below them, and the three
+decision buttons stay fixed at the bottom edge, so rejecting is one tap in one place and the
+next character appears at once (a second tap within 0.35 seconds is ignored);
 tap the `AI案` chip to leave the queue and get the full editor header back. After
 adopt-and-finish or reject, `取り消す` under the panel takes the latest decision back, as
 long as nobody has edited that glyph since.
+
+Weak proposals can be put behind the rest (`python tools/glyph_proposals.py later`). They
+come up after all the others, counted as `後回し`, and weak variants of a character stay
+folded under `ほかの案も見る`. Nothing is deleted.
 
 The glyph list always shows the glyph being edited and scrolls to it when it changes;
 when the selected tab would leave it out, it appears there with a dashed border.
