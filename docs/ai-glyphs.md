@@ -979,12 +979,8 @@ blind reading when it would hold things up, and come back to the unsure ones
 when the owner's fixes and rejections say what was wrong. Drawing can be
 split among subagents; push each one's file as it arrives.
 
-**Nothing is left to draw for the first time.** Since 2026-12-25 every elementary
-kanji is finished (1017) or waiting with drafts (9: 属 暴 将 障 尊 鼻 遊 康 熟). What remains of
-the steps below is redrawing the ones that are turned down.
-
-鼻 遊 康 熟 still hold the owner's own lines. The owner asked on 2026-12-25 to have them drawn
-afresh, which is the go-ahead for `push --replace` on these four.
+**All 1026 elementary kanji are finished** since the evening of 2026-12-25, and no draft is
+waiting. Next comes the owner's review of the whole set; nothing new is drawn before it.
 
 **Finished glyphs are left alone.** When the owner marks a glyph 完成 while drafts for it
 wait, the app stops showing them: the owner's shape won, and `harvest` records it. To
@@ -1097,7 +1093,13 @@ The fixes added 26 lines and removed 13:
 - 覧: the box of 見 got a V (`22-13; 32-23`), and its last leg starts from the middle (`23-24-34`).
 - 臨: the left side lost its top and its inner upright, and got a bar in the middle (`02-12`).
 
-The 9 were drawn again with four choices each.
+The 9 were drawn again with four choices each, and all were adopted within the hour, 尊 as
+drawn and 8 fixed by hand (+27 lines, -10). The pick was the first choice twice, the second
+twice, the third once and the fourth four times: the order says little, the choice matters.
+
+- 障 鼻: a V went into the box (`21-32; 41-32`, `21-12; 31-22`), as in 章 and 泉.
+- 康 暴: the feet got a second short slash on the right (`43-34`).
+- 将: both dots of 丬 sit one row lower than in 状 (`01-12; 13-04`).
 
 ## Grid and batch format
 
