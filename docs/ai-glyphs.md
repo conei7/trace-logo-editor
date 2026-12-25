@@ -97,12 +97,16 @@ chosen 66 times in 98. Denser or lighter variants were not preferred. A shape
 that several models drew alike was chosen 7 times in 20, about chance, so do
 not rank it higher for that.
 
-**Pending characters that wait for each other.** The queue holds groups that share
-a component no finished glyph has, against "One kanji per new component": 職 識 織,
-復 複 腹, 能 態, 象 像, 独 犯, 垂 郵, 敵 適, 層 増, 片 版, 蔵 臓, 脈 派. In the round of
-2026-12-24 the same hands drew each group, so the component has one form in all of
-it, and only one of the group waits in front; the others are marked `later`. Once
-the first is decided, redraw the others from it before they come up.
+**A part is decided once.** On 2026-12-25 the owner passed over characters whose parts
+were already answered elsewhere, because a second answer would depend on the mood of the
+moment. A pass is pressed as a rejection, so it says nothing about the shape: harvest it
+as `unseen` when the draft already had the settled part. Do not ask twice:
+
+- Never queue two characters that share an undecided part. Queue one, wait for the
+  decision, then build the others from the decided shape.
+- A character whose parts are all settled gets **one** draft that copies them exactly,
+  and a note that says which finished characters they come from. A second draft only
+  where the parts do not fit as they are.
 
 ## Decisions so far
 
@@ -975,10 +979,9 @@ blind reading when it would hold things up, and come back to the unsure ones
 when the owner's fixes and rejections say what was wrong. Drawing can be
 split among subagents; push each one's file as it arrives.
 
-**Nothing is left to draw for the first time.** Since 2026-12-24 every elementary
-kanji is finished, being fixed by the owner by hand (19) or waiting with drafts (112).
-What remains of the steps below is redrawing: after decisions, take the characters
-that wait behind a decided one, and the rejected ones.
+**Nothing is left to draw for the first time.** Since 2026-12-25 every elementary
+kanji is finished (996), being fixed by the owner by hand (18) or waiting with drafts (12).
+What remains of the steps below is redrawing the ones that are turned down.
 
 **Keep about 100 waiting, and redraw them as the lessons arrive.** The owner
 reviews on the train and rarely gets through more than 100 in one sitting, so
@@ -1054,6 +1057,26 @@ so that it is not repeated:
 - Polishing second choices is not worth an hour. One good variant and one alternative are
   enough; the owner's rejection says more than another critic.
 - Highest effort made single agents run up to 100 minutes for four characters.
+
+**Decided on 2026-12-25**, in one sitting of an hour, median 10 seconds each: 100 of 112
+adopted, 79 of them as drawn and 21 fixed by hand; 12 passed over or rejected. Of the
+adopted ones 67 took the first draft, 20 the second one in view and 13 a folded one, so
+folded drafts do get opened. The fixes added 48 lines and removed 16:
+
+- 職: the slash of 戈 runs all the way to the lower left (`42-24`), through the corner of
+  日, and the bars on rows 2 and 3 run on into 耳 (`02-42; 03-33`).
+- 暮 幕: the legs of 大 run from the bar on row 1 to the bottom corners (`11-44; 31-04`)
+  straight through 日, not as short legs from row 2.
+- 難 雑: the top bar of 隹 runs on to the left and meets its neighbour (`21-31`).
+- 潮: the 日 of 朝 gets a V, with a bar along the top (`10-30`).
+- 敵: the box gets its V-shaped inside back (`03-14; 23-14`). 欲: the roof of 谷 meets 欠.
+- 傷 優 修 密 断 承 謝: a missing line was put back each time. 停: two lines too many went.
+- 棒: the top bar of the right side went, and its stem runs through (`32-33`).
+- 預 暖: a stroke changed direction: the ノ of 予 is a slash (`30-21`), and the ノ of 暖
+  comes straight down (`21-23`) before it bends.
+
+The 12 were redrawn the same evening by one hand in under an hour, 20 drafts, and a blind
+reader read all 20. That is the pace to keep for small groups: no judges, no critics.
 
 ## Grid and batch format
 
