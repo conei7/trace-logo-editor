@@ -11,7 +11,7 @@ import { applyProposalBatch, applyProposalDecision, applyProposalLater, applyPro
 const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 function contextFor(names, globals) {
   const context = vm.createContext(Object.assign(globals, { OWN_SHAPE: -1, OWN_SHAPE_COMMENT: "いまの形を残した" }));
-  for (const name of names) {
+  for (const name of ["isRedo", ...names]) {
     const start = source.indexOf(`function ${name}(`);
     assert.notEqual(start, -1, name);
     const end = source.indexOf("\n}", start) + 2;
@@ -273,6 +273,27 @@ test("a glyph finished by hand stops being offered drafts, unless a redraw was a
   assert.equal(ctx.reviewQueueIndexes().length, 1, "unfinishing it brings the drafts back");
 });
 
+test("a redraw of a finished glyph starts from the finished shape and never loses it", () => {
+  const glyph = { char: "責", status: "完成", activeEdges: new Set(["h-3-3"]), lockedEdges: new Set(["h-3-3"]), activePoints: new Set(), candidateScores: {} };
+  const queue = [];
+  const ctx = contextFor(["pendingProposalFor", "adoptedUnfinishedProposalFor", "adoptedVariantEdges", "selectedProposalIndex", "applyProposalDecisionLocally", "sendProposalDecision", "restoreAdoptedProposal", "giveUpAdoptedProposal", "glyphHistorySnapshot", "glyphShapeKey", "keepOwnShape", "decideProposal"], {
+    GRID_COLS: 4, GRID_ROWS: 4,
+    clamp: (value, min, max) => Math.min(max, Math.max(min, value)),
+    struckVariants: () => new Set(), currentGlyph: () => glyph, isAllowedEdgeIdForGlyph: () => true, withHistory: (fn) => fn(),
+    queuedProposalDecisions: () => queue, saveQueuedProposalDecisions: () => {}, flushProposalDecisions: () => {},
+    goToNextProposal: () => {}, syncAllControls: () => {}, renderAll: () => {}, window: { confirm: () => true },
+    els: { proposalComment: { value: "" } },
+    state: { proposalChar: null, proposalVariant: 0, proposals: new Map([["責", { char: "責", status: "pending", batch: "redo-1", createdAt: "T1", variants: [variant("h-0-0")] }]]) }
+  });
+  assert.equal(ctx.selectedProposalIndex(ctx.pendingProposalFor(glyph)), -1, "the finished shape is picked at first");
+  ctx.state.proposalVariant = 0;
+  ctx.decideProposal("adopted", false);
+  assert.deepEqual([glyph.status, [...glyph.activeEdges]], ["未完成", ["h-0-0"]]);
+  assert.ok(ctx.adoptedUnfinishedProposalFor(glyph), "it stays in the queue while it is being fixed");
+  ctx.decideProposal("rejected", false);
+  assert.deepEqual([glyph.status, [...glyph.activeEdges]], ["完成", ["h-3-3"]], "giving up brings the finished glyph back");
+});
+
 test("the reviewer's own shape can win over the drafts, and one tap takes that back", () => {
   const glyph = { char: "育", status: "未完成", activeEdges: new Set(["h-3-3"]), lockedEdges: new Set(["h-3-3"]), activePoints: new Set(), candidateScores: {} };
   const queue = [];
@@ -302,7 +323,7 @@ test("the reviewer's own shape can win over the drafts, and one tap takes that b
   assert.deepEqual([...glyph.activeEdges], ["h-3-3"], "not a line changes");
   assert.deepEqual([server.items["育"].status, server.items["育"].comment], ["rejected", "いまの形を残した / このまま"]);
   ctx.renderDecisionUndo();
-  assert.equal(ctx.els.proposalUndoText.textContent, "「育」をいまの形で完成にしました");
+  assert.equal(ctx.els.proposalUndoText.textContent, "「育」はいまの形のままにしました");
 
   ctx.undoLastDecision();
   assert.equal(glyph.status, "未完成");

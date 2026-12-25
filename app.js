@@ -3799,12 +3799,17 @@ function mergeRemoteSharedSettings(remoteProject, previousBaseline, localProject
   return changed;
 }
 
+// Drafts for a glyph that was already finished: the finished shape stays unless one of them is picked.
+function isRedo(item) {
+  return String(item.batch || "").startsWith("redo");
+}
+
 function pendingProposalFor(glyph) {
   const item = state.proposals.get(glyph.char);
   if (!item || item.status !== "pending" || !Array.isArray(item.variants) || item.variants.length === 0) return null;
   // Finished by hand while the drafts waited: the reviewer's own shape won, so stop offering them.
   // Only a redraw the reviewer asked for (a "redo" batch) is shown over a finished glyph.
-  if (glyph.status === "完成" && !String(item.batch || "").startsWith("redo")) return null;
+  if (glyph.status === "完成" && !isRedo(item)) return null;
   const grid = item.grid || {};
   return (grid.cols || 4) === GRID_COLS && (grid.rows || 4) === GRID_ROWS ? item : null;
 }
@@ -3914,12 +3919,12 @@ function selectedProposalIndex(item) {
   if (state.proposalChar !== item.char) {
     state.proposalChar = item.char;
     state.proposalCreatedAt = item.createdAt;
-    state.proposalVariant = 0;
+    state.proposalVariant = isRedo(item) ? OWN_SHAPE : 0;
     els.proposalComment.value = "";
   } else if (state.proposalCreatedAt !== item.createdAt) {
     // The agent redrew this proposal while it was on screen: start from its first variant,
     // keeping any comment already typed.
-    if (state.proposalCreatedAt) state.proposalVariant = 0;
+    if (state.proposalCreatedAt) state.proposalVariant = isRedo(item) ? OWN_SHAPE : 0;
     state.proposalCreatedAt = item.createdAt;
   }
   if (state.proposalVariant === OWN_SHAPE && currentGlyph().activeEdges.size > 0) return OWN_SHAPE;
@@ -4030,10 +4035,10 @@ function renderProposalPanel() {
   const keeping = selected === OWN_SHAPE;
   const replacing = glyph.activeEdges.size > 0;
   els.proposalNote.textContent = `${item.later ? "後回しの字・" : ""}${keeping ? "いまの形" : `案${selected + 1}`}を選択中（全${item.variants.length}案）`;
-  els.proposalReason.textContent = keeping ? "" : [item.variants[selected].note, item.note].filter(Boolean).join(" / ");
+  els.proposalReason.textContent = [keeping ? "" : item.variants[selected].note, item.note].filter(Boolean).join(" / ");
   els.proposalReason.hidden = !els.proposalReason.textContent;
   els.proposalNext.disabled = pendingCount <= 1;
-  els.proposalAdoptDone.textContent = keeping ? "いまの形で完成" : replacing ? "置き換えて完成" : "採用して完成";
+  els.proposalAdoptDone.textContent = keeping ? (glyph.status === "完成" ? "いまの形のまま" : "いまの形で完成") : replacing ? "置き換えて完成" : "採用して完成";
   els.proposalAdopt.textContent = replacing ? "置き換えて直す" : "採用して直す";
   els.proposalAdopt.disabled = keeping;
   // Shown even for a single variant: the thumbnail is the only view of it at the font's real weight.
@@ -4187,7 +4192,7 @@ function decideProposal(status, markDone) {
       glyph.lockedEdges = new Set(edges);
       glyph.activePoints = new Set();
       glyph.candidateScores = {};
-      if (markDone) glyph.status = "完成";
+      glyph.status = markDone ? "完成" : "未完成";
     }, glyph);
   }
 
@@ -4258,7 +4263,7 @@ function renderDecisionUndo() {
   els.proposalUndoBar.hidden = !last;
   if (!last) return;
   els.proposalUndoText.textContent = last.kept
-    ? `「${last.char}」をいまの形で完成にしました`
+    ? `「${last.char}」はいまの形のままにしました`
     : last.status === "adopted"
       ? `「${last.char}」を案${last.variant + 1}で完成にしました`
       : `「${last.char}」を却下しました`;
@@ -4317,7 +4322,7 @@ function giveUpAdoptedProposal(glyph) {
     glyph.lockedEdges = new Set(restored);
     glyph.activePoints = new Set();
     glyph.candidateScores = {};
-    glyph.status = "未完成";
+    glyph.status = isRedo(item) && restored.length > 0 ? "完成" : "未完成";
   }, glyph);
   sendProposalDecision({
     char: item.char,
