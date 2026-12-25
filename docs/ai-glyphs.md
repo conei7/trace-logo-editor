@@ -97,18 +97,20 @@ chosen 66 times in 98. Denser or lighter variants were not preferred. A shape
 that several models drew alike was chosen 7 times in 20, about chance, so do
 not rank it higher for that.
 
-**A part is decided once.** On 2026-12-25 the owner passed over characters whose parts
-were already answered elsewhere, because a second answer would depend on the mood of the
-moment. Passing over and rejecting are the same thing to the owner: record both as
-rejected and redraw. Do not sort them into two kinds by guessing. The rejected shape may
-come back only when a character decided since has that very part (復 after 複). Do not
-ask twice:
+**A rejection is a feeling, not a ban.** The owner picks by feel and only pushes away what
+does not click at that moment. For one round on 2026-12-25 this file said that a rejected
+shape is never sent again and that a character with settled parts gets a single draft. The
+owner said it backfired: there was often only one choice left, and it was worse than before.
 
-- Never queue two characters that share an undecided part. Queue one, wait for the
-  decision, then build the others from the decided shape.
-- A character whose parts are all settled gets **one** draft that copies them exactly,
-  and a note that says which finished characters they come from. A second draft only
-  where the parts do not fit as they are.
+- Always queue three or four choices that differ at a glance, also when every part is
+  settled. One of them copies the settled parts exactly; the note says from which kanji.
+- A shape that was turned down may come back next to others.
+- The owner's own drawing is a choice too. The app shows it as いまの形 beside the drafts.
+  Of the 18 characters the owner had started, four (鳴 育 橋 童) were finished as they had
+  been drawn, although new drafts lay next to them.
+- Passing over and rejecting are the same thing to the owner. Record both as rejected.
+- Do not queue two characters that share an undecided part. The answer to the second one
+  depends on the mood of the moment. Wait for the first.
 
 ## Decisions so far
 
@@ -810,15 +812,11 @@ gives forms that drift apart and doubles the review for nothing.
 ## Quick rejections
 
 Decided on 2026-12-24: the owner rejects at once whatever looks doubtful, without
-giving a reason. So a bare rejection is a full verdict, and working out why is the
-agent's job.
+giving a reason. Read it as "not this set", and answer with a different set of choices.
 
-- After `harvest`, run `avoid` on the characters to be drawn next. It prints the shapes
-  rejected before, and every component turned down in two or more characters at the same
-  place, with the lines those shapes share and finished glyphs mostly lack.
-- `check` prints the same for its batch and warns when a variant is three lines or fewer
-  away from a rejected shape. Such a variant is not sent; change the layout instead.
-- The shared lines are a hint from few cases. Look at the shapes before trusting them.
+- `offered` prints what was shown before for a character and was not picked. It is
+  background for drawing something different, not a list of forbidden shapes.
+- `check` warns when a character has fewer than three choices.
 - Weak work goes behind the rest instead of taking the owner's time: `later <plan>` prints
   what would move, and `--send` writes it after a backup. Show the owner the plan first.
   Characters that share an undecided component wait there too (識 織 for 職, 像 for 象,
@@ -982,13 +980,16 @@ when the owner's fixes and rejections say what was wrong. Drawing can be
 split among subagents; push each one's file as it arrives.
 
 **Nothing is left to draw for the first time.** Since 2026-12-25 every elementary
-kanji is finished (996) or waiting with drafts (30). What remains of the steps below is
-redrawing the ones that are turned down.
+kanji is finished (1017) or waiting with drafts (9: 属 暴 将 障 尊 鼻 遊 康 熟). What remains of
+the steps below is redrawing the ones that are turned down.
 
-The 18 the owner had started by hand (鳴 育 員 駅 館 橋 暑 章 童 鼻 負 遊 康 熟 覧 裏 臨 論) are
-among the 30. The owner had tried and given up on them, and asked on 2026-12-25 to have
-them drawn afresh, not from those attempts. That is the go-ahead for `push --replace` on
-exactly these; their lines stay in the project until a draft is adopted.
+鼻 遊 康 熟 still hold the owner's own lines. The owner asked on 2026-12-25 to have them drawn
+afresh, which is the go-ahead for `push --replace` on these four.
+
+**Finished glyphs are left alone.** When the owner marks a glyph 完成 while drafts for it
+wait, the app stops showing them: the owner's shape won, and `harvest` records it. To
+redraw a finished glyph the owner has named, start the batch name with `redo`; `push`
+refuses it otherwise.
 
 **Keep about 100 waiting, and redraw them as the lessons arrive.** The owner
 reviews on the train and rarely gets through more than 100 in one sitting, so
@@ -1061,8 +1062,8 @@ so that it is not repeated:
   after four, and all of them waited for the last group. This breaks "Stream, do not batch"
   above: push each group when its finisher is done, and check it while it is in the queue.
 - 14 redraws waited for one slow critic, 64 minutes. Let every group go on by itself.
-- Polishing second choices is not worth an hour. One good variant and one alternative are
-  enough; the owner's rejection says more than another critic.
+- Polishing is not worth an hour. Three or four quick choices that differ are better than one
+  polished shape; the owner's pick says more than another critic.
 - Highest effort made single agents run up to 100 minutes for four characters.
 
 **Decided on 2026-12-25**, in one sitting of an hour, median 10 seconds each: 100 of 112
@@ -1084,6 +1085,19 @@ folded drafts do get opened. The fixes added 48 lines and removed 16:
 
 The 12 were redrawn at once by one hand in about ten minutes, 20 drafts, and a blind
 reader read all 20. That is the pace to keep for small groups: no judges, no critics.
+
+**The last 30**, decided the same evening, had one or two drafts each, which was too few: 17
+adopted (7 as drawn, 10 fixed by hand), 4 finished in the owner's own shape, 9 rejected.
+The fixes added 26 lines and removed 13:
+
+- 織 識: the left side was joined to the right with one bar (`11-21`, `12-22`).
+- 駅: two slashes meet at the foot of the stem of 馬 (`13-24; 33-24`). 裏: the box got its
+  upright in the middle (`21-22`).
+- 率: the top bar moved down to row 1 with a short stem above it (`01-41; 20-21`).
+- 覧: the box of 見 got a V (`22-13; 32-23`), and its last leg starts from the middle (`23-24-34`).
+- 臨: the left side lost its top and its inner upright, and got a bar in the middle (`02-12`).
+
+The 9 were drawn again with four choices each.
 
 ## Grid and batch format
 
@@ -1198,5 +1212,7 @@ Pending proposals show as an `AI案 n` chip and list tab. The current
 character's proposal is drawn on the canvas in amber over the reference glyph.
 The reviewer picks a variant and chooses 採用して完成 (adopt and mark finished),
 採用して直す (adopt, then edit) or 却下 (reject, optionally with a comment).
+A character that already has lines shows them as いまの形 in the same row; いまの形で完成
+finishes it as it is and turns the drafts down in one tap.
 Decisions and comments are stored in `data/proposals.json` on the server, next
 to the shared project but separate from it.

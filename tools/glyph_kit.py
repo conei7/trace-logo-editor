@@ -140,12 +140,12 @@ def cmd_dossier(args):
             lines.append("")
         rejected = g.rejected_shapes(known.verdicts).get(char, [])
         for edges, reason in rejected:
-            lines.append(f"- REJECTED before: `{g.edges_to_strokes(edges)}` {reason}")
+            lines.append(f"- offered before, not picked: `{g.edges_to_strokes(edges)}` {reason}")
         if rejected:
-            rows.append([("bold", edges, "却下") for edges, _ in rejected[:8]])
+            rows.append([("bold", edges, "前に出した形") for edges, _ in rejected[:8]])
             lines.append("")
         for target, component, path, bad, decided, edges in g.rejection_streaks([char], known.verdicts, known.project, known.table):
-            lines.append(f"- rejections: {component} [{path}] was turned down in {''.join(bad)} ({len(bad)} of {decided})"
+            lines.append(f"- not picked: {component} [{path}] in {''.join(bad)} ({len(bad)} of {decided})"
                          + (f"; lines they share: `{g.edges_to_strokes(edges)}`" if edges else ""))
         shown = []
         for component, path, hits, more in known.references(char, args.limit):
@@ -203,10 +203,6 @@ def inspect(char, edges, known, chars):
         notes.append(f"IDENTICAL to {near[0][1]}")
     elif near[0][0] <= 3:
         notes.append(f"only {near[0][0]} lines from the finished {near[0][1]}")
-    for shape, _ in g.rejected_shapes(known.verdicts).get(char, []):
-        if len(now ^ shape) <= 3:
-            notes.append(f"only {len(now ^ shape)} lines from a REJECTED shape")
-            break
     bands = g.unjoined_bands(edges)
     if bands:
         notes.append("empty band " + ", ".join(f"row {band}-{band + 1}" for band in bands) + " (fine under a bar for legs of 貝 心 示 八 灬)")

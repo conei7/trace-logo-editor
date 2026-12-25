@@ -27,6 +27,9 @@ IDS_ROLES = {"⿰": "左右", "⿱": "上下", "⿲": "左中右", "⿳": "上�
 EDGE = re.compile(r"^(h|v|d1|d2)-(\d+)-(\d+)$")
 
 
+KEPT_NOTE = "いまの形を残した"  # what the app writes when the owner keeps their own drawing
+
+
 def fail(message):
     sys.exit(f"error: {message}")
 
@@ -442,6 +445,13 @@ def cmd_pull(args):
     cmd_status(args)
 
 
+def kept_own(item, glyph):
+    """The owner finished the glyph with their own lines while the drafts waited: their shape won and
+    the app no longer shows the drafts. A "redo" batch is a redraw of a finished glyph they asked for."""
+    return (item["status"] == "pending" and (glyph or {}).get("status") == "完成"
+            and not (item.get("batch") or "").startswith("redo"))
+
+
 def cmd_status(args):
     project, proposals = load("project.json"), load("proposals.json")
     glyphs = {glyph["char"]: glyph for glyph in project["glyphs"]}
@@ -450,12 +460,15 @@ def cmd_status(args):
     drafts = [g for g in kanji if g.get("status") != "完成" and g["activeEdges"]]
     print(f"kanji {len(kanji)}: 完成 {len(done)}, 下書き {len(drafts)}, parts {len(project.get('parts', []))}")
     items = proposals.get("items", {})
-    pending = [i for i in items.values() if i["status"] == "pending"]
+    kept = [i["char"] for i in items.values() if kept_own(i, glyphs.get(i["char"]))]
+    pending = [i for i in items.values() if i["status"] == "pending" and i["char"] not in kept]
     for grade, chars in sorted(grade_sets().items()):
         untouched = [c for c in chars if c in glyphs and not glyphs[c]["activeEdges"]
                      and not (c in items and items[c]["status"] == "pending")]
         print(f"  grade {grade} untouched {len(untouched)}: {''.join(untouched[:60])}{'…' if len(untouched) > 60 else ''}")
     print(f"proposals: pending {len(pending)} {''.join(i['char'] for i in pending)}")
+    if kept:
+        print(f"the owner kept their own shape: {''.join(kept)}")
     wins, shown = {}, {}
     for item in items.values():
         if item["status"] == "pending":
@@ -659,7 +672,7 @@ def rejected_shapes(verdicts):
 
 
 def rejection_streaks(targets, verdicts, project, table):
-    """Shapes to stay away from, learned from rejections alone: (target, component, path, rejected
+    """What the shapes turned down so far have in common, as background: (target, component, path, rejected
     chars, decided, edges). `edges` are lines most of the rejected shapes share at that place and
     the finished glyphs with the same component there mostly lack."""
     shapes = rejected_shapes(verdicts)
@@ -693,16 +706,17 @@ def print_rejections(targets, project):
     shapes = rejected_shapes(verdicts)
     for target in targets:
         for edges, reason in shapes.get(target, []):
-            print(f"rejected before: {target}: {edges_to_strokes(edges)}{f'  ({reason})' if reason else ''}")
+            print(f"offered before: {target}: {edges_to_strokes(edges)}{f'  ({reason})' if reason else ''}")
     if not IDS_FILE.exists():
         return
     for target, component, path, bad, decided, edges in rejection_streaks(targets, verdicts, project, load_ids()):
-        print(f"rejected streak: {target}: {component} [{path}] turned down in {''.join(bad)} ({len(bad)} of {decided} decided)"
-              + (f"; avoid the lines they share: {edges_to_strokes(edges)}" if edges else ""))
+        print(f"not picked: {target}: {component} [{path}] in {''.join(bad)} ({len(bad)} of {decided} decided)"
+              + (f"; lines they share: {edges_to_strokes(edges)}" if edges else ""))
 
 
-def cmd_avoid(args):
-    """What the rejections say about these characters, even when no reason was typed."""
+def cmd_offered(args):
+    """What was shown for these characters and not picked. Background only: the owner picks by feel,
+    so any of these shapes may be offered again next to others."""
     print_rejections(list("".join(args.chars)), load("project.json"))
 
 
@@ -716,16 +730,9 @@ def cmd_check(args):
                 # The owner asked why 典 had a gap between 曲 and its base: stacked parts touch.
                 print(f"note: {item['char']}{index + 1}: nothing crosses from row {band} to row {band + 1}; "
                       "parts stacked in one character usually touch (典, 梨)")
-    verdicts = json.loads((ROOT / "docs" / "ai-glyph-verdicts.json").read_text(encoding="utf-8"))["verdicts"]
-    shapes = rejected_shapes(verdicts)
-    for item in payload["items"]:
-        for index, variant in enumerate(item["variants"]):
-            now = set(variant["activeEdges"])
-            for edges, _ in shapes.get(item["char"], []):
-                if len(now ^ edges) <= 3:
-                    print(f"warning: {item['char']}{index + 1}: only {len(now ^ edges)} lines away from a shape that was rejected; draw it another way")
-                    break
-    print_rejections([item["char"] for item in payload["items"]], load("project.json"))
+    few = [item["char"] for item in payload["items"] if len(item["variants"]) < 3]
+    if few:
+        print(f"warning: fewer than 3 variants for {''.join(few)}; the owner picks by feel and wants a choice")
     print_ascii(batch_view_items(payload))
     if args.sheet:
         render_sheet(batch_view_items(payload, with_reference=True), args.sheet, cols=args.cols,
@@ -795,7 +802,9 @@ def cmd_harvest(args):
                     entry["edited_to"] = edges_to_strokes(now)
                 refreshed.append(entry["char"])
     for item in items.values():
-        if item["status"] == "pending" or (item["char"], item.get("createdAt")) in seen:
+        glyph = glyphs.get(item["char"], {})
+        kept = kept_own(item, glyph) or (item["status"] == "rejected" and (item.get("comment") or "").startswith(KEPT_NOTE))
+        if (item["status"] == "pending" and not kept) or (item["char"], item.get("createdAt")) in seen:
             continue
         # Choices made in conversation are written to the file by hand, with the owner's words.
         if (item.get("comment") or "").startswith("会話で選択"):
@@ -803,7 +812,11 @@ def cmd_harvest(args):
         for index, variant in enumerate(item["variants"]):
             entry = {"char": item["char"], "proposal": item.get("createdAt"),
                      "strokes": edges_to_strokes(variant["activeEdges"]), "reason": ""}
-            if item["status"] == "rejected" and item.get("triedVariant") == index:
+            if kept:
+                # The owner's own drawing beat the drafts; `kept` is that drawing.
+                entry["verdict"], entry["reason"] = "rejected", item.get("comment") or KEPT_NOTE
+                entry["kept"] = edges_to_strokes(glyph.get("activeEdges", []))
+            elif item["status"] == "rejected" and item.get("triedVariant") == index:
                 # Adopted for a hand fix, then given up on with やめて却下.
                 entry["verdict"] = "rejected"
                 entry["reason"] = "採用して直そうとしたが直せず却下" + (f"：{item['comment']}" if item.get("comment") else "")
@@ -864,6 +877,10 @@ def cmd_push(args):
     drawn = [item["char"] for item in payload["items"] if glyphs[item["char"]]["activeEdges"]]
     if drawn and not args.replace:
         fail(f"{''.join(drawn)} already have edges on the server; drop them or pass --replace if the owner asked for a redraw")
+    finished = [item["char"] for item in payload["items"] if glyphs[item["char"]].get("status") == "完成"]
+    if finished and not (payload.get("batch") or "").startswith("redo"):
+        fail(f"{''.join(finished)} are finished, so the app would not show the drafts; "
+             "name the batch redo-... if the owner asked for a redraw of finished glyphs")
     # An adopted proposal is the owner's hand fix in progress, even with every line erased.
     current = request(f"{args.url}/api/proposals").get("items", {})
     adopted = [item["char"] for item in payload["items"] if current.get(item["char"], {}).get("status") == "adopted"]
@@ -909,11 +926,12 @@ def cmd_later(args):
 def review_left(url, doc=None):
     """Characters still waiting in the app's AI queue: pending, or adopted and not yet finished."""
     proposals = (doc or request(f"{url}/api/proposals")).get("items", {})
-    pending = [char for char, item in proposals.items() if item.get("status") == "pending"]
+    glyphs = {glyph["char"]: glyph for glyph in request(f"{url}/api/project")["glyphs"]}
+    pending = [char for char, item in proposals.items()
+               if item.get("status") == "pending" and not kept_own(item, glyphs.get(char))]
     if pending:
         return pending
     adopted = [char for char, item in proposals.items() if item.get("status") == "adopted"]
-    glyphs = {glyph["char"]: glyph for glyph in request(f"{url}/api/project")["glyphs"]}
     return [char for char in adopted if glyphs.get(char, {}).get("status") != "完成"]
 
 
@@ -1062,8 +1080,8 @@ def main():
     push.add_argument("--replace", action="store_true", help="also send characters that already have edges")
     push.add_argument("--url", default=DEFAULT_URL)
 
-    avoid = add("avoid", cmd_avoid, "shapes and shared lines that were rejected, for these characters and their components")
-    avoid.add_argument("chars", nargs="+")
+    offered = add("offered", cmd_offered, "shapes shown before and not picked, for these characters and their components")
+    offered.add_argument("chars", nargs="+")
     later = add("later", cmd_later, "put weak proposals and variants behind the rest (prints only, unless --send)")
     later.add_argument("plan")
     later.add_argument("--send", action="store_true", help="write it to the server, after a local backup")

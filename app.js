@@ -105,6 +105,9 @@ const PROPOSAL_NEW_FILTER_ID = "proposals-new";
 const STRUCK_STORAGE_KEY = "trace-logo-struck-variants";
 // A second tap this soon after a decision was meant for the character that has just left.
 const DECISION_TAP_GAP_MS = 350;
+// The reviewer's own drawing, picked in the row of drafts instead of one of them.
+const OWN_SHAPE = -1;
+const OWN_SHAPE_COMMENT = "いまの形を残した";
 
 let GRID_COLS = DEFAULT_GRID_COLS;
 let GRID_ROWS = DEFAULT_GRID_ROWS;
@@ -667,7 +670,7 @@ function bindEvents() {
   els.proposalNext.addEventListener("click", goToNextProposal);
   els.proposalStrike.addEventListener("click", strikeSelectedVariant);
   els.proposalUnstrike.addEventListener("click", () => {
-    const item = pendingProposalFor(currentGlyph().char);
+    const item = pendingProposalFor(currentGlyph());
     if (!item) return;
     setStruckVariants(item, []);
     renderAll();
@@ -3796,9 +3799,12 @@ function mergeRemoteSharedSettings(remoteProject, previousBaseline, localProject
   return changed;
 }
 
-function pendingProposalFor(char) {
-  const item = state.proposals.get(char);
+function pendingProposalFor(glyph) {
+  const item = state.proposals.get(glyph.char);
   if (!item || item.status !== "pending" || !Array.isArray(item.variants) || item.variants.length === 0) return null;
+  // Finished by hand while the drafts waited: the reviewer's own shape won, so stop offering them.
+  // Only a redraw the reviewer asked for (a "redo" batch) is shown over a finished glyph.
+  if (glyph.status === "完成" && !String(item.batch || "").startsWith("redo")) return null;
   const grid = item.grid || {};
   return (grid.cols || 4) === GRID_COLS && (grid.rows || 4) === GRID_ROWS ? item : null;
 }
@@ -3819,7 +3825,7 @@ function reviewQueueIndexes(batch = null) {
   const indexes = [];
   if (state.proposals.size === 0) return indexes;
   state.glyphs.forEach((glyph, index) => {
-    const item = pendingProposalFor(glyph.char) || adoptedUnfinishedProposalFor(glyph);
+    const item = pendingProposalFor(glyph) || adoptedUnfinishedProposalFor(glyph);
     if (item && (!batch || item.batch === batch)) indexes.push(index);
   });
   // Characters the agent put behind the rest come last, in the same order among themselves.
@@ -3827,7 +3833,7 @@ function reviewQueueIndexes(batch = null) {
 }
 
 function isLaterGlyph(index) {
-  return Boolean(pendingProposalFor(state.glyphs[index].char)?.later);
+  return Boolean(pendingProposalFor(state.glyphs[index])?.later);
 }
 
 // What the chips and tabs count: the characters to look at first, then the ones put behind them.
@@ -3841,7 +3847,7 @@ function reviewCountText(label, indexes) {
 // put behind: once nothing else is undecided, they join in.
 function reviewFirst(indexes) {
   const first = indexes.filter((index) => !isLaterGlyph(index));
-  return first.some((index) => pendingProposalFor(state.glyphs[index].char)) ? first : indexes;
+  return first.some((index) => pendingProposalFor(state.glyphs[index])) ? first : indexes;
 }
 
 // The batch of the proposal that arrived last among those still waiting for review.
@@ -3850,7 +3856,7 @@ function newestProposalBatch() {
   for (const index of reviewQueueIndexes()) {
     if (isLaterGlyph(index)) continue;
     const glyph = state.glyphs[index];
-    const item = pendingProposalFor(glyph.char) || adoptedUnfinishedProposalFor(glyph);
+    const item = pendingProposalFor(glyph) || adoptedUnfinishedProposalFor(glyph);
     if (item?.batch && (!newest || String(item.createdAt || "") > String(newest.createdAt || ""))) newest = item;
   }
   return newest ? newest.batch : null;
@@ -3876,7 +3882,7 @@ function setStruckVariants(item, indexes) {
   const all = loadStruck();
   // Drop entries for proposals that are no longer waiting, so the store does not grow.
   for (const char of Object.keys(all)) {
-    if (!pendingProposalFor(char)) delete all[char];
+    if (state.proposals.get(char)?.status !== "pending") delete all[char];
   }
   // An empty list is kept when it means "show the variants the agent folded".
   if (indexes.length || item.laterVariants?.length) all[item.char] = { createdAt: item.createdAt, indexes: [...indexes] };
@@ -3891,9 +3897,10 @@ function setStruckVariants(item, indexes) {
 // Strike the selected variant out of the row and move to its nearest neighbour on the right,
 // or on the left at the end. The last one standing cannot be struck: reject it instead.
 function strikeSelectedVariant() {
-  const item = pendingProposalFor(currentGlyph().char);
+  const item = pendingProposalFor(currentGlyph());
   if (!item) return;
   const selected = selectedProposalIndex(item);
+  if (selected === OWN_SHAPE) return;
   const struck = struckVariants(item);
   struck.add(selected);
   const left = item.variants.map((_, index) => index).filter((index) => !struck.has(index));
@@ -3915,6 +3922,7 @@ function selectedProposalIndex(item) {
     if (state.proposalCreatedAt) state.proposalVariant = 0;
     state.proposalCreatedAt = item.createdAt;
   }
+  if (state.proposalVariant === OWN_SHAPE && currentGlyph().activeEdges.size > 0) return OWN_SHAPE;
   let index = clamp(Number(state.proposalVariant) || 0, 0, item.variants.length - 1);
   const struck = struckVariants(item);
   if (struck.has(index)) {
@@ -3986,7 +3994,7 @@ function renderProposalPanel() {
   els.proposalNewJump.setAttribute("aria-pressed", newActive ? "true" : "false");
 
   const glyph = currentGlyph();
-  const item = pendingProposalFor(glyph.char);
+  const item = pendingProposalFor(glyph);
   const fixing = !item && adoptedUnfinishedProposalFor(glyph);
   els.proposalPanel.hidden = !item && !fixing;
   els.proposalAdopt.hidden = !item && !(fixing && adoptedVariantEdges(fixing, glyph));
@@ -4019,39 +4027,49 @@ function renderProposalPanel() {
   if (!item) return;
 
   const selected = selectedProposalIndex(item);
+  const keeping = selected === OWN_SHAPE;
   const replacing = glyph.activeEdges.size > 0;
-  els.proposalNote.textContent = `${item.later ? "後回しの字・" : ""}案${selected + 1}を選択中（全${item.variants.length}案）`;
-  els.proposalReason.textContent = [item.variants[selected].note, item.note].filter(Boolean).join(" / ");
+  els.proposalNote.textContent = `${item.later ? "後回しの字・" : ""}${keeping ? "いまの形" : `案${selected + 1}`}を選択中（全${item.variants.length}案）`;
+  els.proposalReason.textContent = keeping ? "" : [item.variants[selected].note, item.note].filter(Boolean).join(" / ");
   els.proposalReason.hidden = !els.proposalReason.textContent;
   els.proposalNext.disabled = pendingCount <= 1;
-  els.proposalAdoptDone.textContent = replacing ? "置き換えて完成" : "採用して完成";
+  els.proposalAdoptDone.textContent = keeping ? "いまの形で完成" : replacing ? "置き換えて完成" : "採用して完成";
   els.proposalAdopt.textContent = replacing ? "置き換えて直す" : "採用して直す";
+  els.proposalAdopt.disabled = keeping;
   // Shown even for a single variant: the thumbnail is the only view of it at the font's real weight.
   els.proposalVariants.hidden = false;
   const struck = struckVariants(item);
-  els.proposalStrike.disabled = item.variants.length - struck.size <= 1;
+  els.proposalStrike.disabled = keeping || item.variants.length - struck.size <= 1;
   els.proposalUnstrike.hidden = struck.size === 0;
   const folded = struck.size === (item.laterVariants || []).length && [...struck].every((index) => item.laterVariants.includes(index));
   els.proposalUnstrike.textContent = `${folded ? "ほかの案も見る" : "消した案を戻す"}（${struck.size}）`;
-  els.proposalVariants.classList.toggle("is-many", item.variants.length - struck.size > 5);
-  els.proposalVariants.replaceChildren(realGlyphTile(glyph.char), ...item.variants.flatMap((variant, index) => {
-    if (struck.has(index)) return [];
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = `proposal-variant${index === selected ? " is-active" : ""}`;
-    button.dataset.proposalVariant = String(index);
-    button.setAttribute("aria-pressed", index === selected ? "true" : "false");
-    button.innerHTML = buildSvg(proposalPreviewGlyph(glyph.char, variant), {
-      size: 96,
-      strokeWidth: state.kanjiListStrokeWidth,
-      pad: 12,
-      includeXml: false
-    });
-    const label = document.createElement("span");
-    label.textContent = `案${index + 1}`;
-    button.append(label);
-    return button;
-  }));
+  els.proposalVariants.classList.toggle("is-many", item.variants.length - struck.size + (replacing ? 1 : 0) > 5);
+  els.proposalVariants.replaceChildren(
+    realGlyphTile(glyph.char),
+    // What the reviewer drew is a choice like any draft, so it can win.
+    ...(replacing ? [proposalChoice(glyph, OWN_SHAPE, "いまの形", keeping)] : []),
+    ...item.variants.flatMap((variant, index) => (struck.has(index)
+      ? []
+      : [proposalChoice(proposalPreviewGlyph(glyph.char, variant), index, `案${index + 1}`, index === selected)]))
+  );
+}
+
+function proposalChoice(glyph, index, labelText, active) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `proposal-variant${active ? " is-active" : ""}`;
+  button.dataset.proposalVariant = String(index);
+  button.setAttribute("aria-pressed", active ? "true" : "false");
+  button.innerHTML = buildSvg(glyph, {
+    size: 96,
+    strokeWidth: state.kanjiListStrokeWidth,
+    pad: 12,
+    includeXml: false
+  });
+  const label = document.createElement("span");
+  label.textContent = labelText;
+  button.append(label);
+  return button;
 }
 
 // The real character at the size of the variants, so shapes are compared side by side.
@@ -4083,15 +4101,17 @@ function proposalThumb(glyph, labelText, active) {
 }
 
 function drawProposalPreview(context, glyph, layout) {
-  const item = pendingProposalFor(glyph.char);
+  const item = pendingProposalFor(glyph);
   if (!item) return;
+  const selected = selectedProposalIndex(item);
+  if (selected === OWN_SHAPE) return;
   context.save();
   context.lineCap = "square";
   context.lineJoin = "miter";
   context.globalAlpha = 0.85;
   context.strokeStyle = "#c77816";
   context.lineWidth = Math.max(9, layout.cell * 0.16);
-  for (const id of item.variants[selectedProposalIndex(item)].activeEdges) {
+  for (const id of item.variants[selected].activeEdges) {
     const edge = EDGE_BY_ID.get(id);
     if (edge && isAllowedEdgeIdForGlyph(id, glyph)) strokeEdge(context, edge, layout);
   }
@@ -4134,7 +4154,7 @@ function tapDecision(status, markDone, now = performance.now()) {
 
 function decideProposal(status, markDone) {
   const glyph = currentGlyph();
-  const item = pendingProposalFor(glyph.char);
+  const item = pendingProposalFor(glyph);
   if (!item && status === "adopted" && !markDone && adoptedUnfinishedProposalFor(glyph)) {
     restoreAdoptedProposal(glyph);
     return;
@@ -4153,6 +4173,10 @@ function decideProposal(status, markDone) {
   }
   if (!item) return;
   const variant = selectedProposalIndex(item);
+  if (status === "adopted" && variant === OWN_SHAPE) {
+    if (markDone) keepOwnShape(glyph, item);
+    return;
+  }
   const replacedEdges = status === "adopted" ? [...glyph.activeEdges] : [];
   const before = glyphHistorySnapshot(glyph);
 
@@ -4192,6 +4216,28 @@ function decideProposal(status, markDone) {
   goToNextProposal();
 }
 
+function keepOwnShape(glyph, item) {
+  const before = glyphHistorySnapshot(glyph);
+  const comment = els.proposalComment.value.trim();
+  withHistory(() => {
+    glyph.status = "完成";
+  }, glyph);
+  sendProposalDecision({
+    char: item.char,
+    createdAt: item.createdAt || null,
+    status: "rejected",
+    variant: null,
+    final: false,
+    comment: [OWN_SHAPE_COMMENT, comment].filter(Boolean).join(" / "),
+    decidedAt: new Date().toISOString()
+  });
+  state.lastDecision = {
+    char: item.char, createdAt: item.createdAt || null, status: "rejected", variant: OWN_SHAPE, kept: true,
+    comment, before, after: glyphShapeKey(glyph)
+  };
+  goToNextProposal();
+}
+
 function glyphShapeKey(glyph) {
   return `${glyph.status}:${[...glyph.activeEdges].sort().join(" ")}`;
 }
@@ -4211,9 +4257,11 @@ function renderDecisionUndo() {
   const last = undoableDecision();
   els.proposalUndoBar.hidden = !last;
   if (!last) return;
-  els.proposalUndoText.textContent = last.status === "adopted"
-    ? `「${last.char}」を案${last.variant + 1}で完成にしました`
-    : `「${last.char}」を却下しました`;
+  els.proposalUndoText.textContent = last.kept
+    ? `「${last.char}」をいまの形で完成にしました`
+    : last.status === "adopted"
+      ? `「${last.char}」を案${last.variant + 1}で完成にしました`
+      : `「${last.char}」を却下しました`;
 }
 
 function undoLastDecision() {
@@ -4224,7 +4272,7 @@ function undoLastDecision() {
     return;
   }
   const glyph = state.glyphs[last.index];
-  if (last.status === "adopted") withHistory(() => applyGlyphHistorySnapshot(glyph, last.before), glyph);
+  if (last.status === "adopted" || last.kept) withHistory(() => applyGlyphHistorySnapshot(glyph, last.before), glyph);
   sendProposalDecision({
     char: last.char, createdAt: last.createdAt, status: "pending",
     variant: null, final: false, comment: "", decidedAt: new Date().toISOString()
