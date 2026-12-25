@@ -982,8 +982,13 @@ when the owner's fixes and rejections say what was wrong. Drawing can be
 split among subagents; push each one's file as it arrives.
 
 **Nothing is left to draw for the first time.** Since 2026-12-25 every elementary
-kanji is finished (996), being fixed by the owner by hand (18) or waiting with drafts (12).
-What remains of the steps below is redrawing the ones that are turned down.
+kanji is finished (996) or waiting with drafts (30). What remains of the steps below is
+redrawing the ones that are turned down.
+
+The 18 the owner had started by hand (鳴 育 員 駅 館 橋 暑 章 童 鼻 負 遊 康 熟 覧 裏 臨 論) are
+among the 30. The owner had tried and given up on them, and asked on 2026-12-25 to have
+them drawn afresh, not from those attempts. That is the go-ahead for `push --replace` on
+exactly these; their lines stay in the project until a draft is adopted.
 
 **Keep about 100 waiting, and redraw them as the lessons arrive.** The owner
 reviews on the train and rarely gets through more than 100 in one sitting, so
