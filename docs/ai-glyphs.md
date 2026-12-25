@@ -1075,7 +1075,7 @@ folded drafts do get opened. The fixes added 48 lines and removed 16:
 - 預 暖: a stroke changed direction: the ノ of 予 is a slash (`30-21`), and the ノ of 暖
   comes straight down (`21-23`) before it bends.
 
-The 12 were redrawn the same evening by one hand in under an hour, 20 drafts, and a blind
+The 12 were redrawn at once by one hand in about ten minutes, 20 drafts, and a blind
 reader read all 20. That is the pace to keep for small groups: no judges, no critics.
 
 ## Grid and batch format
