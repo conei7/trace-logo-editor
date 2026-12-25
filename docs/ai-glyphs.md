@@ -99,8 +99,10 @@ not rank it higher for that.
 
 **A part is decided once.** On 2026-12-25 the owner passed over characters whose parts
 were already answered elsewhere, because a second answer would depend on the mood of the
-moment. A pass is pressed as a rejection, so it says nothing about the shape: harvest it
-as `unseen` when the draft already had the settled part. Do not ask twice:
+moment. Passing over and rejecting are the same thing to the owner: record both as
+rejected and redraw. Do not sort them into two kinds by guessing. The rejected shape may
+come back only when a character decided since has that very part (復 after 複). Do not
+ask twice:
 
 - Never queue two characters that share an undecided part. Queue one, wait for the
   decision, then build the others from the decided shape.
@@ -1059,7 +1061,7 @@ so that it is not repeated:
 - Highest effort made single agents run up to 100 minutes for four characters.
 
 **Decided on 2026-12-25**, in one sitting of an hour, median 10 seconds each: 100 of 112
-adopted, 79 of them as drawn and 21 fixed by hand; 12 passed over or rejected. Of the
+adopted, 79 of them as drawn and 21 fixed by hand; 12 rejected. Of the
 adopted ones 67 took the first draft, 20 the second one in view and 13 a folded one, so
 folded drafts do get opened. The fixes added 48 lines and removed 16:
 
