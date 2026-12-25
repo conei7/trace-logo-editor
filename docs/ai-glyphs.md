@@ -1101,6 +1101,44 @@ twice, the third once and the fourth four times: the order says little, the choi
 - 康 暴: the feet got a second short slash on the right (`43-34`).
 - 将: both dots of 丬 sit one row lower than in 状 (`01-12; 13-04`).
 
+## The review of the finished 1026 (2026-12-25)
+
+All 1026 elementary kanji were finished, so the whole font was looked at once before going on.
+Nobody but the owner changes a finished glyph: the review only names characters, gives the
+reason, and puts drafts beside いまの形 (batches `redo-1226` and `redo-1226b`, 42 characters, 137 drafts).
+
+How it went, in eight short rounds of one to three minutes each:
+
+1. Four readers read all 1026 without the answers: 997, 1012, 1015 and 1009 right (97-99%).
+   Others looked at sheets by real shape, by look-alike pair, by grade and by shared part.
+   171 characters came up at least once.
+2. Three judges saw all 171, each with one question: does it read, is there a reason to keep
+   it, does it look right in the row. 37 got two or three votes, 37 one vote, 97 none.
+3. The list is the 37 with two votes or more, without 育 (the owner had just kept that shape
+   over the drafts), plus 血 (same fault as 皿), 沿 and 輸 (misread by two of four). 連, 統
+   and 庫 joined later: as decoys 連 and 統 were taken for 運 and 続 again and again, and nobody
+   was sure of 庫.
+4. Two designers per group of four or five, one for the smallest repair and one for the shape
+   of the family. Then blind readers, with look-alikes mixed in. Drafts that most readers got
+   wrong were dropped and drawn again; every character has three or four left.
+
+What the 42 have in common, most frequent first:
+
+- **A part differs from the same part elsewhere**: the bottom of 辶 (遠 運), the foot of 見
+  and 貝 (親 買), 心 (悪 態), 寸 (持), 又 and 攵 (投 放), 皿 (温 皿 血), the last dot of 氵 (海),
+  訁 (講), 衤 (複), 子 (学), 采 (菜).
+- **It reads as another character**: 墓 and 基 as each other (their tops are swapped, change
+  both or neither), 仏 as 化, 草 as 井, 悪 as 農, 態 as 熊, 聞 as 閉, 洗 as 浅, 沿 as 治, 演 as 漢
+  or 湯, 覚 as 党, 輸 as 輪, 域 as 城, 連 as 運, 統 as 続.
+- **A line too many**: 米 糸 服 埼 流. **A clot**: 滋 遠 連 庫 (the V inside 車). **Off centre**: 元 央 皿.
+
+Reading tests of the drafts showed: 仏 needs a closed ム (`23-43; 32-43`), any ム with a long
+slash and an open foot stays 化. 聞 becomes 間 as soon as the box is free on all sides. 草 with
+the 艹 of 暮 (`00-40; 10-21; 30-21`) becomes 章, and with `00-40` straight above it 耳.
+
+Left alone on purpose: 33 other characters with one vote (農 予 八 短 物 州 冬 城 鳴 助 頭 …) and
+shapes the owner fixed by hand, such as 遊: nearly every reader got it right, but none was sure.
+
 ## Grid and batch format
 
 The kanji grid is 4x4 cells. A point is written as two digits `xy`, x from 0

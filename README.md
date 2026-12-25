@@ -70,7 +70,8 @@ font's real weight (`いまの形`) next to the adopted AI shape.
 While choosing, the real character stands next to every variant at the same size. If the
 glyph already has lines, they stand in the row as `いまの形`, and `いまの形で完成` keeps them
 and turns the drafts down. A glyph marked finished by hand is no longer offered drafts,
-except from a batch whose name starts with `redo`. On a
+except from a batch whose name starts with `redo`. Those drafts open with `いまの形`
+selected, and `いまの形のまま` or `却下` leaves the finished glyph as it is. On a
 phone the variants and the note come first, with the canvas below them, and the three
 decision buttons stay fixed at the bottom edge, so rejecting is one tap in one place and the
 next character appears at once (a second tap within 0.35 seconds is ignored);
