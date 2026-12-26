@@ -108,6 +108,9 @@ const DECISION_TAP_GAP_MS = 350;
 // The reviewer's own drawing, picked in the row of drafts instead of one of them.
 const OWN_SHAPE = -1;
 const OWN_SHAPE_COMMENT = "いまの形を残した";
+// Two finished characters that read as each other because their tops are swapped: changing only one
+// makes both look the same, so their drafts are shown on one screen and decided with one tap.
+const DECIDE_TOGETHER = [["墓", "基"]];
 
 let GRID_COLS = DEFAULT_GRID_COLS;
 let GRID_ROWS = DEFAULT_GRID_ROWS;
@@ -117,6 +120,8 @@ let remoteSaveAvailable = false;
 let remoteSaveTimer = 0;
 let remoteSaveInFlight = false;
 let pendingRemoteSaveJson = "";
+// What the running save carries, or a save whose answer never came: the server may hold it already.
+let remoteSaveSent = null;
 let remoteProjectBaseline = null;
 let offlineBaseline = null;
 let carriedUnsent = null;
@@ -191,8 +196,12 @@ const state = {
   proposalChar: null,
   proposalCreatedAt: null,
   proposalVariant: 0,
-  // The latest decision that moved on to the next character, so one tap can take it back.
-  lastDecision: null,
+  // The decisions of this sitting that moved on to the next character, latest last, so taps can take
+  // them back one after another. Each entry holds one character, or both of a pair.
+  decisionLog: [],
+  // For a pair decided together: the shape picked for each character, and the pairs taken apart.
+  pairPicks: new Map(),
+  splitPairs: new Set(),
   reference: {
     font: DEFAULT_REFERENCE.font,
     transform: { ...DEFAULT_REFERENCE.transform }
@@ -250,6 +259,9 @@ const els = {
   proposalAdopt: document.getElementById("proposalAdopt"),
   proposalReject: document.getElementById("proposalReject"),
   proposalReason: document.getElementById("proposalReason"),
+  proposalRefs: document.getElementById("proposalRefs"),
+  proposalPick: document.getElementById("proposalPick"),
+  proposalActions: document.getElementById("proposalActions"),
   proposalUndoBar: document.getElementById("proposalUndoBar"),
   proposalUndoText: document.getElementById("proposalUndoText"),
   proposalUndo: document.getElementById("proposalUndo"),
@@ -678,7 +690,9 @@ function bindEvents() {
   els.proposalVariants.addEventListener("click", (event) => {
     const button = event.target.closest("[data-proposal-variant]");
     if (!button) return;
-    state.proposalVariant = Number(button.dataset.proposalVariant);
+    const variant = Number(button.dataset.proposalVariant);
+    if (button.dataset.proposalChar) state.pairPicks.set(button.dataset.proposalChar, variant);
+    else state.proposalVariant = variant;
     renderAll();
   });
   els.proposalAdoptDone.addEventListener("click", () => tapDecision("adopted", true));
@@ -694,6 +708,7 @@ function bindEvents() {
     refreshRemoteProject();
     loadProposals();
   });
+  window.addEventListener("hashchange", openReviewLink);
   window.setInterval(refreshRemoteProject, REMOTE_REFRESH_INTERVAL_MS);
 
   els.undoButton.addEventListener("click", undo);
@@ -3381,7 +3396,8 @@ function mergeLocalIntoRemote(remoteProject, localProject, unsent, migrated) {
       const remoteSnapshot = index === undefined ? null : glyphSnapshot(project.glyphs[index]);
       if (remoteSnapshot === glyphSnapshot(glyph)) continue;
       // Keep the unsent edit unless someone else changed the same glyph in the meantime.
-      if (remoteSnapshot === null || !Object.hasOwn(bases, glyph.char) || bases[glyph.char] === remoteSnapshot) {
+      if (remoteSnapshot === null || !Object.hasOwn(bases, glyph.char) || bases[glyph.char] === remoteSnapshot
+        || (unsent.sent && unsent.sent[glyph.char] === remoteSnapshot)) {
         keepLocal(glyph);
       } else {
         setAside.push(glyph);
@@ -3455,11 +3471,14 @@ function cacheUnsentChanges(project) {
   try {
     const baseline = remoteProjectBaseline || offlineBaseline;
     if (!baseline) return;
-    const patch = buildRemoteProjectPatch(project, baseline);
+    const patch = buildRemoteProjectPatch(project, baseline, remoteSaveSent);
     const baselineGlyphs = new Map((baseline.glyphs || []).map((glyph) => [glyph.char, glyph]));
+    const sentGlyphs = new Map(((remoteSaveSent && remoteSaveSent.glyphs) || []).map((glyph) => [glyph.char, glyph]));
     const carried = remoteProjectBaseline ? null : carriedUnsent;
     const bases = {};
+    const sent = {};
     for (const glyph of patch.glyphs) {
+      if (sentGlyphs.has(glyph.char)) sent[glyph.char] = glyphSnapshot(sentGlyphs.get(glyph.char));
       if (carried && carried.bases && Object.hasOwn(carried.bases, glyph.char)) {
         bases[glyph.char] = carried.bases[glyph.char];
       } else {
@@ -3480,7 +3499,7 @@ function cacheUnsentChanges(project) {
       patch.settings = mergePlainObject(carried.patch.settings, patch.settings);
     }
     if (hasRemotePatchChanges(patch)) {
-      localStorage.setItem(UNSENT_STORAGE_KEY, JSON.stringify({ patch, bases }));
+      localStorage.setItem(UNSENT_STORAGE_KEY, JSON.stringify({ patch, bases, sent }));
     } else {
       localStorage.removeItem(UNSENT_STORAGE_KEY);
     }
@@ -3619,8 +3638,9 @@ async function flushRemoteSave() {
   try {
     const project = JSON.parse(json);
     const previousBaseline = remoteProjectBaseline;
-    const patch = previousBaseline ? buildRemoteProjectPatch(project, previousBaseline) : null;
+    const patch = previousBaseline ? buildRemoteProjectPatch(project, previousBaseline, remoteSaveSent) : null;
     if (patch && !hasRemotePatchChanges(patch)) return;
+    remoteSaveSent = project;
     const response = await fetch(patch ? REMOTE_PROJECT_PATCH_ENDPOINT : REMOTE_PROJECT_ENDPOINT, {
       method: patch ? "PATCH" : "PUT",
       headers: { "content-type": "application/json" },
@@ -3634,8 +3654,11 @@ async function flushRemoteSave() {
     } else {
       const result = await response.json();
       if (result.project) {
-        mergeRemoteProject(result.project, previousBaseline);
+        // Compared with what was sent, not with the copy before it: a change taken back while the
+        // save was on its way looks untouched against the old copy and would come back.
+        mergeRemoteProject(result.project, previousBaseline && project);
         remoteProjectBaseline = result.project;
+        remoteSaveSent = null;
         cacheUnsentChanges(serializeProject());
       }
     }
@@ -3644,6 +3667,7 @@ async function flushRemoteSave() {
     console.warn("Remote autosave failed", error);
   } finally {
     remoteSaveInFlight = false;
+    if (!retry) remoteSaveSent = null;
     if (retry && !pendingRemoteSaveJson) pendingRemoteSaveJson = json;
     if (pendingRemoteSaveJson) {
       window.clearTimeout(remoteSaveTimer);
@@ -3655,7 +3679,7 @@ async function flushRemoteSave() {
 function flushRemoteSaveOnPageHide() {
   if (!remoteSaveAvailable || !pendingRemoteSaveJson || !navigator.sendBeacon) return;
   const project = JSON.parse(pendingRemoteSaveJson);
-  const patch = remoteProjectBaseline ? buildRemoteProjectPatch(project, remoteProjectBaseline) : null;
+  const patch = remoteProjectBaseline ? buildRemoteProjectPatch(project, remoteProjectBaseline, remoteSaveSent) : null;
   if (patch && !hasRemotePatchChanges(patch)) {
     pendingRemoteSaveJson = "";
     return;
@@ -3665,11 +3689,14 @@ function flushRemoteSaveOnPageHide() {
   pendingRemoteSaveJson = "";
 }
 
-function buildRemoteProjectPatch(project, baseline) {
+function buildRemoteProjectPatch(project, baseline, sent = null) {
   const baselineGlyphs = new Map((baseline.glyphs || []).map((glyph) => [glyph.char, glyph]));
+  const sentGlyphs = new Map(((sent && sent.glyphs) || []).map((glyph) => [glyph.char, glyph]));
   const changedGlyphs = project.glyphs.filter((glyph) => {
     const previous = baselineGlyphs.get(glyph.char);
-    return !previous || glyphSnapshot(glyph) !== glyphSnapshot(previous);
+    const underway = sentGlyphs.get(glyph.char);
+    const snapshot = glyphSnapshot(glyph);
+    return !previous || snapshot !== glyphSnapshot(previous) || Boolean(underway && snapshot !== glyphSnapshot(underway));
   });
   const sharedSettings = pickSharedSettings(project.settings || {});
   const baselineSettings = pickSharedSettings(baseline.settings || baseline);
@@ -3812,6 +3839,23 @@ function pendingProposalFor(glyph) {
   if (glyph.status === "完成" && !isRedo(item)) return null;
   const grid = item.grid || {};
   return (grid.cols || 4) === GRID_COLS && (grid.rows || 4) === GRID_ROWS ? item : null;
+}
+
+// Both characters of a pair while neither is decided, in a fixed order; otherwise null.
+function proposalPair(glyph) {
+  const pair = DECIDE_TOGETHER.find((chars) => chars.includes(glyph.char));
+  if (!pair || state.splitPairs.has(pair[0])) return null;
+  const members = pair.map((char) => {
+    const member = state.glyphs.find((candidate) => candidate.char === char);
+    const item = member && member.activeEdges.size > 0 ? pendingProposalFor(member) : null;
+    return item && isRedo(item) ? { glyph: member, item } : null;
+  });
+  return members.every(Boolean) ? members : null;
+}
+
+function pairPick(item) {
+  const pick = state.pairPicks.get(item.char);
+  return Number.isInteger(pick) && pick < item.variants.length ? pick : OWN_SHAPE;
 }
 
 function adoptedUnfinishedProposalFor(glyph) {
@@ -4013,12 +4057,18 @@ function renderProposalPanel() {
   document.body.classList.toggle("is-reviewing", Boolean(state.proposalFilter && (item || fixing)));
   document.body.classList.toggle("is-choosing", Boolean(state.proposalFilter && item));
   els.proposalReason.hidden = !item;
+  els.proposalRefs.replaceChildren();
+  els.proposalPick.hidden = true;
+  const redo = Boolean(item && isRedo(item) && glyph.activeEdges.size > 0);
+  const pair = item ? proposalPair(glyph) : null;
+  els.proposalActions.classList.toggle("is-redo", redo);
+  els.proposalVariants.classList.toggle("is-pair", Boolean(pair));
   if (fixing) {
     els.proposalNote.textContent = "採用済み・手直し中";
     els.proposalNext.disabled = pendingCount <= 1;
     els.proposalAdoptDone.textContent = "完成にする";
     els.proposalAdopt.textContent = "AI案に戻す";
-    els.proposalReject.textContent = "やめて却下";
+    els.proposalReject.textContent = isRedo(fixing) ? "もとの形に戻す" : "やめて却下";
     // The finished look stays in view while fixing: the shape as it stands, next to the AI's.
     const adopted = adoptedVariantEdges(fixing, glyph);
     els.proposalVariants.hidden = false;
@@ -4030,16 +4080,32 @@ function renderProposalPanel() {
   }
   els.proposalReject.textContent = "却下";
   if (!item) return;
+  els.proposalNext.disabled = pendingCount <= 1;
+  if (pair) {
+    renderProposalPair(pair);
+    return;
+  }
 
   const selected = selectedProposalIndex(item);
   const keeping = selected === OWN_SHAPE;
   const replacing = glyph.activeEdges.size > 0;
   els.proposalNote.textContent = `${item.later ? "後回しの字・" : ""}${keeping ? "いまの形" : `案${selected + 1}`}を選択中（全${item.variants.length}案）`;
-  els.proposalReason.textContent = [keeping ? "" : item.variants[selected].note, item.note].filter(Boolean).join(" / ");
-  els.proposalReason.hidden = !els.proposalReason.textContent;
-  els.proposalNext.disabled = pendingCount <= 1;
-  els.proposalAdoptDone.textContent = keeping ? (glyph.status === "完成" ? "いまの形のまま" : "いまの形で完成") : replacing ? "置き換えて完成" : "採用して完成";
-  els.proposalAdopt.textContent = replacing ? "置き換えて直す" : "採用して直す";
+  els.proposalReason.textContent = item.note || "";
+  els.proposalReason.hidden = !item.note;
+  if (redo) els.proposalRefs.replaceChildren(...comparedGlyphs(item).map((other) => proposalThumb(other, other.char, false)));
+  els.proposalPick.textContent = keeping ? "" : item.variants[selected].note || "";
+  els.proposalPick.hidden = !redo && !els.proposalPick.textContent;
+  if (redo) {
+    // One meaning per place: the left button takes the picked draft, the right one always leaves
+    // the finished shape alone, whatever is picked.
+    els.proposalAdoptDone.textContent = keeping ? "案を選ぶ" : `案${selected + 1}に替える`;
+    els.proposalAdoptDone.disabled = keeping;
+    els.proposalAdopt.textContent = "替えて直す";
+    els.proposalReject.textContent = "いまの形のまま";
+  } else {
+    els.proposalAdoptDone.textContent = keeping ? "いまの形で完成" : replacing ? "置き換えて完成" : "採用して完成";
+    els.proposalAdopt.textContent = replacing ? "置き換えて直す" : "採用して直す";
+  }
   els.proposalAdopt.disabled = keeping;
   // Shown even for a single variant: the thumbnail is the only view of it at the font's real weight.
   els.proposalVariants.hidden = false;
@@ -4059,11 +4125,60 @@ function renderProposalPanel() {
   );
 }
 
-function proposalChoice(glyph, index, labelText, active) {
+// The finished characters the note names in 「」, so the reviewer does not have to recall their shapes.
+function comparedGlyphs(item) {
+  const chars = [...String(item.note || "").matchAll(/「(.)」/gu)].map((match) => match[1]);
+  return [...new Set(chars)].slice(0, 3)
+    .map((char) => state.glyphs.find((glyph) => glyph.char === char && glyph.char !== item.char && glyph.activeEdges.size > 0))
+    .filter(Boolean);
+}
+
+// Two characters that only make sense side by side: the shapes as picked on top, the choices below.
+function renderProposalPair(pair) {
+  const picks = pair.map(({ item }) => pairPick(item));
+  const changed = pair.filter((_, index) => picks[index] !== OWN_SHAPE);
+  const names = pair.map(({ glyph }) => `「${glyph.char}」`).join("と");
+  els.proposalNote.textContent = `${names}を一緒に決める`;
+  els.proposalReason.textContent = pair[0].item.note || "";
+  els.proposalReason.hidden = !pair[0].item.note;
+  els.proposalPick.hidden = false;
+  els.proposalPick.textContent = changed.length === 1 ? "片方だけ替えると、2字が同じ字に見えます" : "";
+  els.proposalAdoptDone.textContent = changed.length === 0 ? "案を選ぶ" : changed.length === 2 ? "2字とも替える" : `${changed[0].glyph.char}だけ替える`;
+  els.proposalAdoptDone.disabled = changed.length === 0;
+  els.proposalAdopt.textContent = "1字ずつ見る";
+  els.proposalAdopt.disabled = false;
+  els.proposalReject.textContent = "2字ともいまの形";
+  els.proposalWeed.hidden = true;
+  els.proposalVariants.hidden = false;
+  els.proposalVariants.classList.remove("is-many");
+  const preview = document.createElement("div");
+  preview.className = "pair-preview";
+  const rows = pair.map(({ glyph, item }, position) => {
+    const pick = picks[position];
+    const struck = struckVariants(item);
+    const shape = pick === OWN_SHAPE ? glyph : proposalPreviewGlyph(glyph.char, item.variants[pick]);
+    preview.append(realGlyphTile(glyph.char), proposalThumb(shape, pick === OWN_SHAPE ? "いまの形" : `案${pick + 1}`, pick !== OWN_SHAPE));
+    const row = document.createElement("div");
+    row.className = "pair-row";
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", `「${glyph.char}」の案`);
+    row.append(
+      proposalChoice(glyph, OWN_SHAPE, "いまの形", pick === OWN_SHAPE, glyph.char),
+      ...item.variants.flatMap((variant, index) => (struck.has(index)
+        ? []
+        : [proposalChoice(proposalPreviewGlyph(glyph.char, variant), index, `案${index + 1}`, index === pick, glyph.char)]))
+    );
+    return row;
+  });
+  els.proposalVariants.replaceChildren(preview, ...rows);
+}
+
+function proposalChoice(glyph, index, labelText, active, pairChar = "") {
   const button = document.createElement("button");
   button.type = "button";
   button.className = `proposal-variant${active ? " is-active" : ""}`;
   button.dataset.proposalVariant = String(index);
+  if (pairChar) button.dataset.proposalChar = pairChar;
   button.setAttribute("aria-pressed", active ? "true" : "false");
   button.innerHTML = buildSvg(glyph, {
     size: 96,
@@ -4108,7 +4223,7 @@ function proposalThumb(glyph, labelText, active) {
 function drawProposalPreview(context, glyph, layout) {
   const item = pendingProposalFor(glyph);
   if (!item) return;
-  const selected = selectedProposalIndex(item);
+  const selected = proposalPair(glyph) ? pairPick(item) : selectedProposalIndex(item);
   if (selected === OWN_SHAPE) return;
   context.save();
   context.lineCap = "square";
@@ -4121,6 +4236,13 @@ function drawProposalPreview(context, glyph, layout) {
     if (edge && isAllowedEdgeIdForGlyph(id, glyph)) strokeEdge(context, edge, layout);
   }
   context.restore();
+}
+
+// A link ending in #ai opens straight on the first character waiting for a decision.
+function openReviewLink() {
+  if (location.hash !== "#ai" || !state.proposalsReachable) return;
+  history.replaceState(null, "", location.pathname + location.search);
+  if (reviewQueueIndexes().length > 0) showProposalQueue();
 }
 
 function showProposalQueue(batch = null) {
@@ -4136,6 +4258,7 @@ function showProposalQueue(batch = null) {
 }
 
 function goToNextProposal() {
+  state.splitPairs.clear(); // Taking a pair apart holds only until the reviewer moves on.
   // When the 新着 batch is used up, or only its weak ones are left, carry on through the rest.
   if (!state.proposalFilter || reviewQueueIndexes(state.proposalBatch).every(isLaterGlyph)) state.proposalBatch = null;
   const pending = reviewFirst(reviewQueueIndexes(state.proposalBatch)).sort((a, b) => a - b);
@@ -4145,8 +4268,11 @@ function goToNextProposal() {
     renderAll();
     return;
   }
-  const next = pending.find((index) => index > state.current);
-  focusGlyph(next === undefined ? pending[0] : next);
+  // A pair is one stop, at its first character.
+  const stops = pending.filter((index) => !(proposalPair(state.glyphs[index])?.[1].glyph === state.glyphs[index]));
+  const next = stops.find((index) => index > state.current);
+  focusGlyph(next === undefined ? stops[0] : next);
+  window.scrollTo(0, 0);
 }
 
 // The buttons stay in one place while the characters change under them, so a double tap would
@@ -4177,69 +4303,83 @@ function decideProposal(status, markDone) {
     return;
   }
   if (!item) return;
-  const variant = selectedProposalIndex(item);
-  if (status === "adopted" && variant === OWN_SHAPE) {
-    if (markDone) keepOwnShape(glyph, item);
+  const comment = els.proposalComment.value.trim();
+  const pair = proposalPair(glyph);
+  if (pair) {
+    if (status === "adopted" && !markDone) {
+      state.splitPairs.add(pair[0].glyph.char);
+      renderAll();
+      return;
+    }
+    const picks = pair.map((member) => (status === "adopted" ? pairPick(member.item) : OWN_SHAPE));
+    if (status === "adopted" && picks.every((pick) => pick === OWN_SHAPE)) return;
+    logDecision(pair.map((member, index) => settleProposal(member.glyph, member.item, picks[index], comment)));
     return;
   }
-  const replacedEdges = status === "adopted" ? [...glyph.activeEdges] : [];
-  const before = glyphHistorySnapshot(glyph);
 
-  if (status === "adopted") {
-    const edges = item.variants[variant].activeEdges.filter((id) => isAllowedEdgeIdForGlyph(id, glyph));
-    withHistory(() => {
-      glyph.activeEdges = new Set(edges);
-      glyph.lockedEdges = new Set(edges);
-      glyph.activePoints = new Set();
-      glyph.candidateScores = {};
-      glyph.status = markDone ? "完成" : "未完成";
-    }, glyph);
+  const variant = selectedProposalIndex(item);
+  if (status === "rejected") {
+    // Turning down the drafts of a finished glyph and keeping its shape are the same thing.
+    logDecision([settleProposal(glyph, item, isRedo(item) && glyph.activeEdges.size > 0 ? OWN_SHAPE : null, comment, variant)]);
+    return;
   }
+  if (markDone) {
+    logDecision([settleProposal(glyph, item, variant, comment)]);
+    return;
+  }
+  if (variant === OWN_SHAPE) return;
+  sendProposalDecision(adoptVariant(glyph, item, variant, false, comment));
+  state.decisionLog = []; // Still on this character: AI案に戻す and やめて却下 take it back.
+  syncAllControls();
+  renderAll();
+}
 
+// Puts a draft into the glyph and returns the decision to send.
+function adoptVariant(glyph, item, variant, markDone, comment) {
+  const replacedEdges = [...glyph.activeEdges];
+  const edges = item.variants[variant].activeEdges.filter((id) => isAllowedEdgeIdForGlyph(id, glyph));
+  withHistory(() => {
+    glyph.activeEdges = new Set(edges);
+    glyph.lockedEdges = new Set(edges);
+    glyph.activePoints = new Set();
+    glyph.candidateScores = {};
+    glyph.status = markDone ? "完成" : "未完成";
+  }, glyph);
   const decision = {
-    char: item.char,
-    createdAt: item.createdAt || null,
-    status,
-    variant: status === "adopted" ? variant : null,
-    final: status === "adopted" && markDone,
-    comment: els.proposalComment.value.trim(),
+    char: item.char, createdAt: item.createdAt || null, status: "adopted", variant, final: markDone, comment,
     decidedAt: new Date().toISOString()
   };
   if (replacedEdges.length > 0) decision.replacedEdges = replacedEdges;
-  sendProposalDecision(decision);
-
-  if (status === "adopted" && !markDone) {
-    state.lastDecision = null; // Still on this character: AI案に戻す and やめて却下 take it back.
-    syncAllControls();
-    renderAll();
-    return;
-  }
-  state.lastDecision = {
-    char: item.char, createdAt: decision.createdAt, status, variant,
-    comment: decision.comment, before, after: glyphShapeKey(glyph)
-  };
-  goToNextProposal();
+  return decision;
 }
 
-function keepOwnShape(glyph, item) {
+// Settles one character for good: a draft number adopts it, OWN_SHAPE keeps the lines as they are and
+// finishes the glyph, null only turns the drafts down. Returns what undo needs.
+function settleProposal(glyph, item, choice, comment, selected = choice) {
   const before = glyphHistorySnapshot(glyph);
-  const comment = els.proposalComment.value.trim();
-  withHistory(() => {
-    glyph.status = "完成";
-  }, glyph);
-  sendProposalDecision({
-    char: item.char,
-    createdAt: item.createdAt || null,
-    status: "rejected",
-    variant: null,
-    final: false,
-    comment: [OWN_SHAPE_COMMENT, comment].filter(Boolean).join(" / "),
-    decidedAt: new Date().toISOString()
-  });
-  state.lastDecision = {
-    char: item.char, createdAt: item.createdAt || null, status: "rejected", variant: OWN_SHAPE, kept: true,
-    comment, before, after: glyphShapeKey(glyph)
+  const kept = choice === OWN_SHAPE;
+  if (kept || choice === null) {
+    if (kept) {
+      withHistory(() => {
+        glyph.status = "完成";
+      }, glyph);
+    }
+    sendProposalDecision({
+      char: item.char, createdAt: item.createdAt || null, status: "rejected", variant: null, final: false,
+      comment: kept ? [OWN_SHAPE_COMMENT, comment].filter(Boolean).join(" / ") : comment,
+      decidedAt: new Date().toISOString()
+    });
+  } else {
+    sendProposalDecision(adoptVariant(glyph, item, choice, true, comment));
+  }
+  return {
+    char: item.char, createdAt: item.createdAt || null, status: kept || choice === null ? "rejected" : "adopted",
+    variant: selected, kept, comment, before, after: glyphShapeKey(glyph)
   };
+}
+
+function logDecision(entries) {
+  state.decisionLog.push(entries);
   goToNextProposal();
 }
 
@@ -4247,50 +4387,60 @@ function glyphShapeKey(glyph) {
   return `${glyph.status}:${[...glyph.activeEdges].sort().join(" ")}`;
 }
 
-// Only while nothing has happened to the character since: a later edit or redraw must not be lost.
+// Only while nothing has happened to the characters since: a later edit or redraw must not be lost.
 function undoableDecision() {
-  const last = state.lastDecision;
+  const last = state.decisionLog[state.decisionLog.length - 1];
   if (!last) return null;
-  const item = state.proposals.get(last.char);
-  const index = state.glyphs.findIndex((glyph) => glyph.char === last.char);
-  if (!item || item.status !== last.status || (item.createdAt || null) !== last.createdAt) return null;
-  if (index < 0 || glyphShapeKey(state.glyphs[index]) !== last.after) return null;
-  return { ...last, index };
+  const entries = last.map((entry) => ({ ...entry, index: state.glyphs.findIndex((glyph) => glyph.char === entry.char) }));
+  const untouched = entries.every((entry) => {
+    const item = state.proposals.get(entry.char);
+    return item && item.status === entry.status && (item.createdAt || null) === entry.createdAt
+      && entry.index >= 0 && glyphShapeKey(state.glyphs[entry.index]) === entry.after;
+  });
+  return untouched ? entries : null;
 }
 
 function renderDecisionUndo() {
   const last = undoableDecision();
   els.proposalUndoBar.hidden = !last;
   if (!last) return;
-  els.proposalUndoText.textContent = last.kept
-    ? `「${last.char}」はいまの形のままにしました`
-    : last.status === "adopted"
-      ? `「${last.char}」を案${last.variant + 1}で完成にしました`
-      : `「${last.char}」を却下しました`;
+  const names = (entries) => entries.map((entry) => `「${entry.char}」`).join("");
+  const adopted = last.filter((entry) => entry.status === "adopted");
+  const kept = last.filter((entry) => entry.kept);
+  const turnedDown = last.filter((entry) => entry.status !== "adopted" && !entry.kept);
+  els.proposalUndoText.textContent = [
+    adopted.length ? `${adopted.map((entry) => `「${entry.char}」を案${entry.variant + 1}`).join("、")}で完成に` : "",
+    kept.length ? `${names(kept)}はいまの形のままに` : "",
+    turnedDown.length ? `${names(turnedDown)}を却下` : ""
+  ].filter(Boolean).join("、") + "しました" + (reviewQueueIndexes().length === 0 ? "。これで全部です" : "");
 }
 
 function undoLastDecision() {
   const last = undoableDecision();
-  state.lastDecision = null;
   if (!last) {
+    state.decisionLog = [];
     renderAll();
     return;
   }
-  const glyph = state.glyphs[last.index];
-  if (last.status === "adopted" || last.kept) withHistory(() => applyGlyphHistorySnapshot(glyph, last.before), glyph);
-  sendProposalDecision({
-    char: last.char, createdAt: last.createdAt, status: "pending",
-    variant: null, final: false, comment: "", decidedAt: new Date().toISOString()
-  });
+  state.decisionLog.pop();
+  for (const entry of last) {
+    const glyph = state.glyphs[entry.index];
+    if (entry.status === "adopted" || entry.kept) withHistory(() => applyGlyphHistorySnapshot(glyph, entry.before), glyph);
+    sendProposalDecision({
+      char: entry.char, createdAt: entry.createdAt, status: "pending",
+      variant: null, final: false, comment: "", decidedAt: new Date().toISOString()
+    });
+    if (last.length > 1) state.pairPicks.set(entry.char, entry.variant);
+  }
   // Back on the character as it was left: same variant picked, same comment typed.
   clearGlyphSearch();
   state.proposalFilter = true;
-  if (state.proposals.get(last.char).batch !== state.proposalBatch) state.proposalBatch = null;
-  state.proposalChar = last.char;
-  state.proposalCreatedAt = last.createdAt;
-  state.proposalVariant = last.variant;
-  els.proposalComment.value = last.comment;
-  focusGlyph(last.index);
+  if (state.proposals.get(last[0].char).batch !== state.proposalBatch) state.proposalBatch = null;
+  state.proposalChar = last[0].char;
+  state.proposalCreatedAt = last[0].createdAt;
+  state.proposalVariant = last[0].variant;
+  els.proposalComment.value = last[0].comment;
+  focusGlyph(last[0].index);
 }
 
 function restoreAdoptedProposal(glyph) {
@@ -4314,7 +4464,10 @@ function giveUpAdoptedProposal(glyph) {
   // The hand fix did not work out: put back what the glyph held before adoption and reject.
   const item = adoptedUnfinishedProposalFor(glyph);
   if (!item) return;
-  if (!window.confirm(`「${glyph.char}」の手直し中の形を消して、AI案を却下しますか？`)) return;
+  const question = isRedo(item)
+    ? `「${glyph.char}」の手直しをやめて、もとの完成した形に戻しますか？`
+    : `「${glyph.char}」の手直し中の形を消して、AI案を却下しますか？`;
+  if (!window.confirm(question)) return;
   const restored = (Array.isArray(item.replacedEdges) ? item.replacedEdges : [])
     .filter((id) => isAllowedEdgeIdForGlyph(id, glyph));
   withHistory(() => {
@@ -4425,6 +4578,7 @@ async function loadProposals() {
     state.proposalsReachable = true;
     state.proposalRequest = (data && data.request) || null;
     renderAll();
+    openReviewLink();
   } catch {
     // Reviewing proposals needs the shared server; editing keeps working without it.
   }

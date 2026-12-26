@@ -1105,7 +1105,8 @@ twice, the third once and the fourth four times: the order says little, the choi
 
 All 1026 elementary kanji were finished, so the whole font was looked at once before going on.
 Nobody but the owner changes a finished glyph: the review only names characters, gives the
-reason, and puts drafts beside いまの形 (batches `redo-1226` and `redo-1226b`, 42 characters, 137 drafts).
+reason, and puts drafts beside いまの形 (batches `redo-1226` and `redo-1226b`, 42 characters, 137 drafts;
+since 2026-12-27 `redo-1227`, see the end of this section).
 
 How it went, in eight short rounds of one to three minutes each:
 
@@ -1138,6 +1139,18 @@ the 艹 of 暮 (`00-40; 10-21; 30-21`) becomes 章, and with `00-40` straight ab
 
 Left alone on purpose: 33 other characters with one vote (農 予 八 短 物 州 冬 城 鳴 助 頭 …) and
 shapes the owner fixed by hand, such as 遊: nearly every reader got it right, but none was sure.
+
+**Second look at the drafts (2026-12-27).** Before the owner had decided any of the 42, three
+critics judged every draft, and 30 were named weak: by two critics, or by one who was sure.
+28 new drafts took their place. Batch `redo-1227` replaces both batches with all 42 characters:
+the 135 good drafts first, three or four per character, best on the left, the 30 weak ones last.
+
+- 43 new drafts were read blind among look-alikes. Dropped because most readers saw another
+  character: 演 without the sides of its box (深), 聞 with the 耳 reduced to bars between free
+  posts (間), 講 with two full verticals (調), 連 without the bar under 車 (速), 複 with the right
+  side of 腹 (復). 聞 reads right without the slants in the gate as long as 耳 keeps its slant.
+- One batch, not two: a second waiting batch brings up the 新着 chip and splits the queue.
+- The note names the character it is compared with in 「」, and the app puts that shape beside it.
 
 ## Grid and batch format
 

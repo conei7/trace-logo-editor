@@ -50,6 +50,7 @@ Saving is per glyph, and parts are merged by id, so two people editing different
 characters never overwrite each other. When the app opens it starts from the shared
 copy and lays only this device's unsent edits on top; if someone else changed the
 same glyph meanwhile, the shared version stays and the local one is one undo away.
+A change taken back while its save is still on the way stays taken back.
 Failed saves are retried, and an open app picks up other people's changes within
 about 30 seconds.
 
@@ -70,14 +71,21 @@ font's real weight (`いまの形`) next to the adopted AI shape.
 While choosing, the real character stands next to every variant at the same size. If the
 glyph already has lines, they stand in the row as `いまの形`, and `いまの形で完成` keeps them
 and turns the drafts down. A glyph marked finished by hand is no longer offered drafts,
-except from a batch whose name starts with `redo`. Those drafts open with `いまの形`
-selected, and `いまの形のまま` or `却下` leaves the finished glyph as it is. On a
+except from a batch whose name starts with `redo`. On a
 phone the variants and the note come first, with the canvas below them, and the three
 decision buttons stay fixed at the bottom edge, so rejecting is one tap in one place and the
 next character appears at once (a second tap within 0.35 seconds is ignored);
 tap the `AI案` chip to leave the queue and get the full editor header back. After
-adopt-and-finish or reject, `取り消す` under the panel takes the latest decision back, as
-long as nobody has edited that glyph since.
+adopt-and-finish or reject, `取り消す` under the panel takes the latest decision back, and
+pressing it again the one before, as long as nobody has edited that glyph since.
+`https://trace-logo-editor.pages.dev/#ai` opens straight on the first waiting character.
+
+Drafts for a finished glyph (batches named `redo…`) open with `いまの形` selected and have
+their own three buttons: `案Nに替える` finishes the glyph with the picked draft, `替えて直す`
+takes it over for fixing by hand (`もとの形に戻す` brings the finished shape back), and
+`いまの形のまま` changes nothing. The reason comes first, next to the finished shapes of the
+characters it names in 「」. 墓 and 基 are decided on one screen: each has its own row of
+choices, and one tap settles both. `1字ずつ見る` shows them one at a time.
 
 Weak proposals can be put behind the rest (`python tools/glyph_proposals.py later`). They
 come up after all the others, counted as `後回し`, and weak variants of a character stay
