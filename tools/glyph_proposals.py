@@ -868,7 +868,14 @@ def cmd_merge(args):
 
 def cmd_push(args):
     project = request(f"{args.url}/api/project")
-    payload, warnings = expand_batch(json.loads(Path(args.batch).read_text(encoding="utf-8")), project)
+    batch = json.loads(Path(args.batch).read_text(encoding="utf-8"))
+    have = {glyph["char"] for glyph in project["glyphs"]}
+    new = [item["char"] for item in batch.get("items", []) if item["char"] not in have and is_kanji(item["char"])]
+    if new and args.add:
+        # Empty characters for the drafts to land in; whatever is there already is not touched.
+        project["glyphs"] += [{"char": char, "folder": "kanji", "activeEdges": [], "lockedEdges": [], "activePoints": [],
+                               "candidateScores": {}, "status": "未完成"} for char in new]
+    payload, warnings = expand_batch(batch, project)
     for warning in warnings:
         print("warning:", warning)
     # A proposal for a glyph someone already drew asks the owner to replace their work;
@@ -889,6 +896,9 @@ def cmd_push(args):
     # Redrawing a pending proposal is safe: the server keeps the older version, and a decision the
     # owner makes on it later still counts.
     redrawn = [item["char"] for item in payload["items"] if current.get(item["char"], {}).get("status") == "pending"]
+    if new and args.add:
+        request(f"{args.url}/api/project/patch", {"glyphs": project["glyphs"][-len(new):]})
+        print(f"added {len(new)} empty characters: {''.join(new)}")
     result = request(f"{args.url}/api/proposals", payload)
     print(f"sent {len(result.get('chars', []))} proposals to {args.url}: {''.join(result.get('chars', []))}")
     if redrawn:
@@ -1080,6 +1090,7 @@ def main():
     push = add("push", cmd_push, "send a batch to the review queue (proposals only)")
     push.add_argument("batch")
     push.add_argument("--replace", action="store_true", help="also send characters that already have edges")
+    push.add_argument("--add", action="store_true", help="add kanji the shared project does not have yet, empty")
     push.add_argument("--url", default=DEFAULT_URL)
 
     offered = add("offered", cmd_offered, "shapes shown before and not picked, for these characters and their components")

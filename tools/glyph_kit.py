@@ -216,7 +216,7 @@ def inspect(char, edges, known, chars):
 
 def cmd_draw(args):
     known = Known()
-    chars = [glyph["char"] for glyph in known.project["glyphs"] if glyph.get("folder") == "kanji"]
+    chars = list(dict.fromkeys([glyph["char"] for glyph in known.project["glyphs"] if glyph.get("folder") == "kanji"] + [args.char]))
     bold, grid = [("real", args.char, f"{args.char} 実物")], [("book", args.char, "教科書体")]
     for number, spec in enumerate(args.strokes, 1):
         try:

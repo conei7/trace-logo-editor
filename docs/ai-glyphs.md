@@ -1182,10 +1182,15 @@ Pass the contents of `out.html` to `show_widget`. It reports a copying mistake b
 
 ## Beyond the elementary kanji
 
-- Characters outside the shared project have to be added to it before `push` takes them.
+- `push --add` puts characters the shared project does not have yet into it, empty, and then
+  sends their drafts.
 - Order: `base`, the kanji whose parts the most later ones are built from, mixed with kanji
   that need only settled parts. Not by grade. One kanji per new part and round.
 - Rounds of about 50, six designers with eight characters each, two drawing rounds, no judges.
+- First round `2026-12-28-a`, 48 characters, 167 drafts: ten minutes of drawing, one minute of
+  blind reading (324 of 338 right, all 40 finished ones right), then a few repairs by one hand.
+  Misread: 壌 with an open 井 (恭) and with ╲╲ under a top bar (援), 抗 whose 扌 has no slant (坑),
+  嫌 with two stems (禅).
 
 ## Grid and batch format
 
