@@ -1191,6 +1191,17 @@ Pass the contents of `out.html` to `show_widget`. It reports a copying mistake b
   blind reading (324 of 338 right, all 40 finished ones right), then a few repairs by one hand.
   Misread: 壌 with an open 井 (恭) and with ╲╲ under a top bar (援), 抗 whose 扌 has no slant (坑),
   嫌 with two stems (禅).
+- Second round `2026-12-28-b`, 48 characters, 158 drafts, built only from parts the choices in the
+  first round cannot change (so without 較, 辛 and 震, which wait for 鮫, 竜 and 雷). Blind reading:
+  303 of 318 right, all 40 finished ones right. Misread ones were redrawn, read by three new readers
+  and replaced: 渋 with 止 as a flat hook (没), 載 with slants inside the box of 車 (戯) or a taller box
+  (戦), 嘆 with the slanted 艹 of 漢 (喚), 鉛 with 八 closed like the roof of 船 (鈴, 銘).
+- 壌 is hard: of all shapes tried only variant 1 of the first round (two ╲ side by side, a dot on top) is
+  read right. A V, three stems, a grid or long slants in the middle all read as 壊. Decide 壌 before
+  drawing 壊, 嬢, 譲 and 醸.
+- Every draft that is added or changed after the blind reading has to be read as well.
+- Waiting rounds: `AI案` in the app shows the older round first, `新着` only the newest one. Show the
+  owner one round at a time in the conversation.
 
 ## Grid and batch format
 
