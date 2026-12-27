@@ -998,7 +998,9 @@ def cmd_adopt(args):
     for char, index, item in picks:
         request(f"{args.url}/api/proposals/decide", {"char": char, "status": "adopted", "variant": index,
                                                       "final": args.done, "comment": args.comment,
-                                                      "createdAt": item.get("createdAt")})
+                                                      "createdAt": item.get("createdAt"),
+                                                      # the shape it takes the place of, so the app can put it back
+                                                      "replacedEdges": glyphs[char]["activeEdges"]})
     print(f"adopted {' '.join(args.picks)} as {'完成' if args.done else '未完成'} on {args.url}")
 
 

@@ -1152,6 +1152,17 @@ the 135 good drafts first, three or four per character, best on the left, the 30
 - One batch, not two: a second waiting batch brings up the 新着 chip and splits the queue.
 - The note names the character it is compared with in 「」, and the app puts that shape beside it.
 
+**Settled (2026-12-27).** The owner asked which of the 42 were worth changing instead of picking one
+by one. Three judges scored the present shape and the good drafts, shuffled and unmarked. For 41
+characters the best draft beat the present shape on average, usually with all three judges; 沿 was a
+tie. The owner was sent all 41 pairs in one picture and said to swap them together, done with
+`glyph_proposals.py adopt … --replace --done`. 沿 keeps its shape, and its drafts still wait in the app.
+
+- The picks in `redo-1227` are the judges', approved in one go. Do not count the drafts marked
+  選ばれず there as the owner's taste.
+- When a review is about faults and not about taste, bring one picture with a recommendation and
+  ask once. 42 screens of choices were more than the owner wanted.
+
 ## Grid and batch format
 
 The kanji grid is 4x4 cells. A point is written as two digits `xy`, x from 0
