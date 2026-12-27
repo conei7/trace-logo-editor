@@ -5,11 +5,12 @@ file is the brief for the agent: read it fully before designing anything.
 
 ## Rules that do not bend
 
-- An agent only creates **proposals**. Never PATCH or PUT `/api/project`; glyph
-  data changes only when a person adopts a proposal in the app.
-- Generate proposals under the standing go-ahead described in "Loop", and
-  only for the elementary kanji (grades 1 to 6) until the owner has done the
-  overall review that follows them.
+- An agent only creates **proposals**. Never PATCH or PUT `/api/project` on your own; glyph
+  data changes only when the owner adopts a proposal in the app or names it in the
+  conversation (then use `adopt`, see "Choosing in the conversation").
+- Generate proposals under the standing go-ahead described in "Loop". The elementary kanji
+  are finished and reviewed; since 2026-12-27 the kanji beyond them may be drawn without
+  waiting for the owner's fixes, bases first (`base`).
 - Only propose characters that have no edges yet. `status` lists them per grade.
   `check` warns when a target already has edges; drop those unless told otherwise.
 - Batch files and pulled data live in `data/ai/` (ignored by Git). Do not commit
@@ -979,8 +980,8 @@ blind reading when it would hold things up, and come back to the unsure ones
 when the owner's fixes and rejections say what was wrong. Drawing can be
 split among subagents; push each one's file as it arrives.
 
-**All 1026 elementary kanji are finished** since the evening of 2026-12-25, and no draft is
-waiting. Next comes the owner's review of the whole set; nothing new is drawn before it.
+**All 1026 elementary kanji are finished** since the evening of 2026-12-25 and reviewed since
+2026-12-27. What comes next is below under "Beyond the elementary kanji".
 
 **Finished glyphs are left alone.** When the owner marks a glyph 完成 while drafts for it
 wait, the app stops showing them: the owner's shape won, and `harvest` records it. To
@@ -1009,12 +1010,8 @@ time it fires:
 
 Nothing comes out right in one go anyway; the fixes teach as they arrive.
 
-**Stop at the elementary kanji.** The owner will review the whole set once
-all 1026 elementary kanji are drawn and decided, before anything beyond them
-(常用, 人名用, the rest of JIS level 1). When no undrawn elementary kanji are
-left, keep up the redraws and retries and draw nothing new. Confirmed on 2026-12-25: first
-the 112 waiting ones are decided, then comes the review. The agent goes through all 1026
-and names only the doubtful ones with a reason; the owner decides which to change.
+**The elementary kanji came first.** The owner wanted all 1026 drawn, decided and reviewed
+before anything beyond them. That was done on 2026-12-27.
 
 **Do not ask the owner anything in the conversation.** The point of the loop
 is that the owner works only in the app; a question in the chat stalls it.
@@ -1158,10 +1155,37 @@ characters the best draft beat the present shape on average, usually with all th
 tie. The owner was sent all 41 pairs in one picture and said to swap them together, done with
 `glyph_proposals.py adopt … --replace --done`. 沿 keeps its shape, and its drafts still wait in the app.
 
-- The picks in `redo-1227` are the judges', approved in one go. Do not count the drafts marked
-  選ばれず there as the owner's taste.
-- When a review is about faults and not about taste, bring one picture with a recommendation and
-  ask once. 42 screens of choices were more than the owner wanted.
+- Shown old and new side by side, the owner then sent 14 of the 41 back: 滋聞持揮投汽演元遠運複域埼菜.
+  27 stayed. The judges had been sure of nearly all 14, most with three votes of three.
+- What the 14 have in common: the new shape was tidier. It opened a joined line (聞 埼), took
+  the V out of a box (揮 演), untied a clot (滋 遠), pulled a compact right side apart (投 元 域) or
+  brought a part in line with its neighbours in other kanji (持 汽 運 複 菜). The owner prefers
+  the own shape to such tidying. "The same part looks different elsewhere" is no fault by itself.
+- What the 27 have in common: the old shape read as another character (墓 基 悪 態 仏), had a
+  stray line (米 糸 服 流), or was small or off centre (皿 血 央).
+- Do not count the drafts marked 選ばれず in `redo-1227` as the owner's taste.
+
+## Choosing in the conversation
+
+The owner had not found the file with the picture. Drawn into the conversation itself, with
+the shapes to tap and a button that writes the answer, it was settled in one message, and the
+owner called the form handy. Use it for every round:
+
+```bash
+python tools/glyph_picker.py choose data/ai/<batch>.json -o out.html    # drafts; the first is picked beforehand
+python tools/glyph_picker.py compare before.json after.json 米 皿 -o out.html  # old against new
+```
+
+Pass the contents of `out.html` to `show_widget`. It reports a copying mistake by itself; look for
+`絵のデータが正しくありません`. The answer comes back as `この形で決める：鮫1 虹2 …　描き直し：虎`. Then
+`pull`, back up, `adopt 鮫1 虹2 … --replace --done`, and check that nothing else changed.
+
+## Beyond the elementary kanji
+
+- Characters outside the shared project have to be added to it before `push` takes them.
+- Order: `base`, the kanji whose parts the most later ones are built from, mixed with kanji
+  that need only settled parts. Not by grade. One kanji per new part and round.
+- Rounds of about 50, six designers with eight characters each, two drawing rounds, no judges.
 
 ## Grid and batch format
 
