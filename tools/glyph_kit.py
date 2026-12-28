@@ -5,9 +5,11 @@ past decisions (`taste`). Reads data/ai (run `glyph_proposals.py pull` first) an
 never talks to the server. See docs/ai-glyphs.md.
 """
 import argparse
+import functools
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -22,6 +24,12 @@ LABEL = "C:/Windows/Fonts/meiryo.ttc"
 
 # --- drawing ----------------------------------------------------------------
 
+@functools.lru_cache(maxsize=None)
+def typeface(path, size):
+    """Opening a font file takes longer than drawing with it."""
+    return ImageFont.truetype(path, size)
+
+
 def tile(kind, value, cell, label=""):
     """One square picture: ('real'|'book', char), ('bold'|'grid', edges) or ('blank', None)."""
     k = 3
@@ -31,13 +39,13 @@ def tile(kind, value, cell, label=""):
     draw = ImageDraw.Draw(image)
     c, p, t = cell * k, pad * k, top * k
     if label:
-        draw.text((6 * k, 2 * k), label, fill=(190, 50, 30), font=ImageFont.truetype(LABEL, 14 * k))
+        draw.text((6 * k, 2 * k), label, fill=(190, 50, 30), font=typeface(LABEL, 14 * k))
     if kind in ("real", "book"):
-        font = ImageFont.truetype(GOTHIC if kind == "real" else TEXTBOOK, round(4 * c * 1.06))
+        font = typeface(GOTHIC if kind == "real" else TEXTBOOK, round(4 * c * 1.06))
         box = draw.textbbox((0, 0), value, font=font)
         draw.text((p + (4 * c - box[2] - box[0]) / 2, t + p + (4 * c - box[3] - box[1]) / 2), value, fill=(110, 110, 110), font=font)
     if kind == "grid":
-        small = ImageFont.truetype(LABEL, 10 * k)
+        small = typeface(LABEL, 10 * k)
         for i in range(5):
             draw.line([p, t + p + i * c, p + 4 * c, t + p + i * c], fill=(222, 222, 222), width=k)
             draw.line([p + i * c, t + p, p + i * c, t + p + 4 * c], fill=(222, 222, 222), width=k)
@@ -234,6 +242,63 @@ def cmd_draw(args):
     print("wrote", args.out, board(rows, args.out, args.cell), f"({per} tiles a row; bold is how it is read, thin is for reading grid points)")
 
 
+def draw_rows(source, out, cell, known):
+    """One line per character in the file: 障: 00-10; 01-41 | 00-10; ... Returns the hints as text."""
+    rows, log = [], []
+    for line in Path(source).read_text(encoding="utf-8").splitlines():
+        char, _, specs = line.strip().partition(":")
+        if not specs:
+            continue
+        row = [("real", char, char)]
+        for number, spec in enumerate(specs.split("|"), 1):
+            try:
+                edges = list(dict.fromkeys(g.stroke_edges(spec.strip())))
+            except ValueError as error:
+                log.append(f"{char}{number}: ERROR {error}")
+                continue
+            near = sorted((len(set(edges) ^ set(glyph["activeEdges"])), other) for other, glyph in known.glyphs.items()
+                          if other != char and glyph["activeEdges"] and glyph.get("folder") == "kanji")[:1]
+            hint = f"{char}{number}: {len(edges)} lines"
+            if near and near[0][0] <= 3:
+                hint += f"; CLOSE to the finished {near[0][1]} ({near[0][0]} lines apart)"
+            bands = g.unjoined_bands(edges)
+            if bands:
+                hint += "; nothing joins rows " + ", ".join(f"{band}-{band + 1}" for band in bands)
+            log.append(hint)
+            row.append(("bold", edges, f"{char}{number}"))
+        rows.append(row)
+    log.append(f"picture {out} {board(rows, out, cell)}")
+    return "\n".join(log)
+
+
+def cmd_rows(args):
+    """Many characters in one go, without the slow comparison with real type that `draw` makes."""
+    print(draw_rows(args.file, args.out, args.cell, Known()))
+
+
+def cmd_serve(args):
+    """Draws for several designers in one light process: starting Python for every picture costs far more
+    than drawing it. DIR/NAME.txt (see `rows`) is answered with DIR/NAME.png and DIR/NAME.log.
+    Ends when DIR/stop exists or nothing came for --idle minutes."""
+    folder, known, last = Path(args.dir), Known(), time.time()
+    folder.mkdir(parents=True, exist_ok=True)
+    print("ready", flush=True)
+    while not (folder / "stop").exists() and time.time() - last < args.idle * 60:
+        for source in sorted(folder.glob("*.txt"), key=lambda path: path.stat().st_mtime):
+            answer = source.with_suffix(".log")
+            if answer.exists() and answer.stat().st_mtime >= source.stat().st_mtime:
+                continue
+            try:
+                text = draw_rows(source, source.with_suffix(".png"), args.cell, known)
+            except Exception as error:  # a broken request must not stop the others
+                text = f"ERROR {type(error).__name__} {error}"
+            part = source.with_suffix(".part")
+            part.write_text(text, encoding="utf-8")
+            part.replace(answer)
+            last = time.time()
+        time.sleep(1)
+
+
 def cmd_taste(args):
     """The owner's decisions, newest first. chosenN.png: the real character, the chosen draft, what the
     owner turned it into by hand, the drafts passed over. refusedN.png: drafts turned down as a whole,
@@ -282,6 +347,16 @@ def main():
     draw.add_argument("--cols", type=int, default=5)
     draw.add_argument("--cell", type=int, default=32)
     draw.set_defaults(handler=cmd_draw)
+    rows = sub.add_parser("rows", help="draw and check the drafts of many characters from a text file, one row each")
+    rows.add_argument("file")
+    rows.add_argument("-o", "--out", required=True)
+    rows.add_argument("--cell", type=int, default=24)
+    rows.set_defaults(handler=cmd_rows)
+    serve = sub.add_parser("serve", help="one light process that draws the text files several designers put into a folder")
+    serve.add_argument("dir")
+    serve.add_argument("--cell", type=int, default=24)
+    serve.add_argument("--idle", type=int, default=60, help="minutes without work after which it ends")
+    serve.set_defaults(handler=cmd_serve)
     taste = sub.add_parser("taste", help="sheets of the owner's own decisions, with the answers")
     taste.add_argument("--out", required=True)
     taste.add_argument("--rows", type=int, default=13)

@@ -75,6 +75,10 @@ def load_ids():
     """char -> ideographic description sequence, preferring the Japanese form."""
     if not IDS_FILE.exists():
         fail(f"{IDS_FILE} is missing; run `fetch-ids` first")
+    # Reading the whole table takes most of the time of a short command, so keep the result.
+    cache = IDS_FILE.with_suffix(".json")
+    if cache.exists() and cache.stat().st_mtime > IDS_FILE.stat().st_mtime:
+        return json.loads(cache.read_text(encoding="utf-8"))
     table = {}
     for line in IDS_FILE.read_text(encoding="utf-8").splitlines():
         fields = line.split("\t")
@@ -83,6 +87,9 @@ def load_ids():
         options = fields[2:]
         chosen = next((option for option in options if re.search(r"\[[A-Z]*J[A-Z]*\]", option)), options[0])
         table[fields[1]] = re.sub(r"\[[A-Z]+\]", "", chosen)
+    part = cache.with_name(f"ids-{os.getpid()}.tmp")
+    part.write_text(json.dumps(table, ensure_ascii=False), encoding="utf-8")
+    part.replace(cache)
     return table
 
 

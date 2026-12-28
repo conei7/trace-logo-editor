@@ -1186,7 +1186,11 @@ Pass the contents of `out.html` to `show_widget`. It reports a copying mistake b
   sends their drafts.
 - Order: `base`, the kanji whose parts the most later ones are built from, mixed with kanji
   that need only settled parts. Not by grade. One kanji per new part and round.
-- Rounds of about 50, six designers with eight characters each, two drawing rounds, no judges.
+- Rounds of about 50, six designers with eight characters each, two drawing rounds, no judges. With only
+  settled parts fifteen characters per designer work as well.
+- When the computer is busy, let one process draw for all designers: `python tools/glyph_kit.py serve DIR`.
+  A designer writes `DIR/NAME.txt`, one line per character (`障: 00-10; 01-41 | 00-10; ...`), and finds
+  `DIR/NAME.png` and the hints in `DIR/NAME.log`. `rows FILE -o OUT.png` does the same once.
 - First round `2026-12-28-a`, 48 characters, 167 drafts: ten minutes of drawing, one minute of
   blind reading (324 of 338 right, all 40 finished ones right), then a few repairs by one hand.
   Misread: 壌 with an open 井 (恭) and with ╲╲ under a top bar (援), 抗 whose 扌 has no slant (坑),
@@ -1200,6 +1204,20 @@ Pass the contents of `out.html` to `show_widget`. It reports a copying mistake b
   read right. A V, three stems, a grid or long slants in the middle all read as 壊. Decide 壌 before
   drawing 壊, 嬢, 譲 and 醸.
 - Every draft that is added or changed after the blind reading has to be read as well.
+- Rounds `2026-12-28-c` to `-g` (2026-12-28), 240 characters, 520 drafts: every everyday kanji whose parts
+  are all settled and do not hang on a waiting choice. They lie ready in `data/ai/` and are **not in the
+  app yet**, because the queue there stays near 100: `push --add` the next one when the owner has decided
+  a round. Two choices where the finished kanji leave no doubt, three where there is a real one, never one.
+  Blind reading: 999 of 1042 right (96%), 83 of 84 finished ones right. Drafts that both readers missed
+  were redrawn or dropped, the redrawn ones read by three new readers.
+- Left for later, because a waiting choice could change them: 旺(狂) 穫(獲) 飢(肌) 儀(犠) 坑(抗) 孔(孤)
+  江(虹) 絞較(鮫) 項(攻) 唆(俊) 紳(伸) 憎(贈僧) 衷(衰) 塚(豪) 貞(占) 蛮(蛍恋) 匹(虎) 辛(竜) 震(雷).
+- Misread in those rounds, so avoid: 采 with a zigzag or pointed top (柔), 臭 with a single bar in a plain
+  box (兵), 況 with a flat 口 one row high and long legs (沈), 痕 whose 艮 hangs on the bar of 疒 (狼; set
+  apart from it, it is read right), 棟 whose 東 starts with a bar the stem does not cross (梗), 賓 without
+  the long ノ of 少 (寡), 拳 with short legs beside two bars (挙), 軸 whose bars run through both parts (動).
+- 溝 is hard: eight shapes, one is read right by two of three. The right side of the finished 構 and 満 is
+  misread by the same readers (桶, 滴), so this is the font's own shape, not a slip of the draft.
 - Waiting rounds: `AI案` in the app shows the older round first, `新着` only the newest one. Show the
   owner one round at a time in the conversation.
 
